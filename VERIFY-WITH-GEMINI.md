@@ -25,7 +25,7 @@ Read first:
 studio/clipblitz/vision.py
 studio/web/cutdesk.css
 - studio/scripts/test_engines.py
-- VERIFICATION-v5.0.0.md
+- docs/archive/VERIFICATION-v5.0.0.md
 - README.md and studio/README.md / studio/SETUP.md for version consistency
 
 Run from studio/ and report exact counts:
@@ -73,7 +73,7 @@ Audit the wiring:
   metadata and docs
 - CI runs test_argon and the packaged EXE still lists 11 tools
 
-Check VERIFICATION-v5.0.0.md for overstatement. It must not claim a blind OpusClip A/B was
+Check docs/archive/VERIFICATION-v5.0.0.md for overstatement. It must not claim a blind OpusClip A/B was
 run or that ARGON is proven to beat every company.
 
 Rules:

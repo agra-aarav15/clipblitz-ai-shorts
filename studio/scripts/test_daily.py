@@ -101,6 +101,9 @@ CONFIG["daily_hour"] = 0
 CONFIG["daily_cuts"] = 1
 CONFIG["daily_niches"] = ["gaming fails"]
 CONFIG["daily_results"] = 6
+# The cycle only cuts on a host that can render. Pin that verdict here so these
+# checks test the schedule, not the CI runner's CPU count or ffmpeg install.
+daily._render_capable = lambda: (True, "ready")
 
 for jid in list(pipeline.JOBS):
     pipeline.JOBS.pop(jid, None)

@@ -20,6 +20,15 @@ sys.path.insert(0, STUDIO)
 from clipblitz import ffmpeg_tools as F  # noqa: E402
 from clipblitz import vision  # noqa: E402
 
+try:
+    import cv2  # noqa: F401
+    HAS_CV2 = True
+except ImportError:
+    HAS_CV2 = False
+
+CV2_SKIP = ("requires OpenCV, which is not installed - "
+            "pip install opencv-python-headless to run this check")
+
 RESULTS = []
 
 
@@ -27,6 +36,10 @@ def check(name, ok, detail=""):
     RESULTS.append((name, bool(ok), detail))
     print(f"[{'PASS' if ok else 'FAIL'}] {name}" + (f"  - {detail}" if detail else ""))
     return ok
+
+def skip(name, why):
+    print(f"[SKIP] {name}  - {why}")
+    return True
 
 
 def test_expression():
@@ -111,8 +124,10 @@ def test_active_area():
 
 
 def test_subject_centre():
+    if not HAS_CV2:
+        skip("reframe: a faceless side subject is not centre-cropped out", CV2_SKIP)
+        return
     try:
-        import cv2
         import numpy as np
         img = np.zeros((720, 1280, 3), dtype="uint8")
         cv2.rectangle(img, (900, 150), (1200, 650), (255, 255, 255), -1)
@@ -125,6 +140,9 @@ def test_subject_centre():
 
 def test_focus_path_fallback():
     # A source with no detectable face must still return a centre path, not [].
+    if not HAS_CV2:
+        skip("reframe: a faceless landscape source gets a centre path", CV2_SKIP)
+        return
     src = os.path.join(tempfile.gettempdir(), "cb_reframe_blank.mp4")
     try:
         F.run([F.ffmpeg(), "-y", "-v", "error", "-f", "lavfi",
@@ -204,7 +222,8 @@ def main():
     test_tall_render()
     test_real_render()
     fails = [r for r in RESULTS if r[1] is False]
-    print(f"\n{len(RESULTS) - len(fails)} passed, {len(fails)} failed")
+    skipped = "" if HAS_CV2 else " - 2 skipped (OpenCV not installed)"
+    print(f"\n{len(RESULTS) - len(fails)} passed, {len(fails)} failed{skipped}")
     for name, _, detail in fails:
         print(f"  FAIL {name}  {detail}")
     return 1 if fails else 0

@@ -9,7 +9,7 @@ live moment, the clipper that waits for the VOD has already lost. The channel sh
 sell **the first usable clip**, not "another AI editor".
 
 The launch-week plan generated from the two reels and the actual MIT `youtube-agent-skill`
-tools is in **[CHANNEL-LAUNCH-PLAN.md](CHANNEL-LAUNCH-PLAN.md)**; the editable calendar
+tools is in **[CHANNEL-LAUNCH-PLAN.md](docs/archive/CHANNEL-LAUNCH-PLAN.md)**; the editable calendar
 is `channel-kit/calendar.csv`.
 
 Prepared assets:

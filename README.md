@@ -19,7 +19,7 @@
   <a href="BEGINNER-GUIDE.md"><b>Absolute Beginner Guide</b></a> ·
   <a href="SETUP-YOUTUBE.md"><b>YouTube Auto-Post</b></a> ·
   <a href="CHANNEL-SETUP.md"><b>Channel Setup Kit</b></a> ·
-  <a href="CHANNEL-LAUNCH-PLAN.md"><b>Launch Week Plan</b></a>
+  <a href="docs/archive/CHANNEL-LAUNCH-PLAN.md"><b>Launch Week Plan</b></a>
 </p>
 
 ---

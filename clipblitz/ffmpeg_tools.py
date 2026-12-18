@@ -5,8 +5,78 @@ import math
 import os
 import re
 import subprocess
+import threading
 
 from .config import ffmpeg, ffprobe
+
+_ENC_LOCK = threading.Lock()
+_ENCODER_CACHE = None
+
+
+def _available_encoders():
+    try:
+        proc = subprocess.run(
+            [ffmpeg(), "-hide_banner", "-encoders"],
+            capture_output=True, text=True, errors="replace", timeout=15,
+        )
+        return set(re.findall(r"^\s*V\S*\s+([A-Za-z0-9_]+)", proc.stdout or "", re.M))
+    except Exception:
+        return set()
+
+
+def _probe_encoder(enc):
+    pix = "nv12" if enc == "h264_qsv" else "yuv420p"
+    cmd = [ffmpeg(), "-y", "-v", "error",
+           "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.1:r=10",
+           "-pix_fmt", pix, "-c:v", enc]
+    if enc == "h264_qsv":
+        cmd += ["-preset", "faster", "-global_quality", "20", "-look_ahead", "0"]
+    elif enc == "h264_nvenc":
+        cmd += ["-preset", "p4", "-cq", "20"]
+    elif enc == "h264_mf":
+        cmd += ["-rate_control", "quality", "-quality", "80"]
+    cmd += ["-f", "null", "-"]
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=15).returncode == 0
+    except Exception:
+        return False
+
+
+def detect_video_encoder(refresh=False):
+    global _ENCODER_CACHE
+    pref = (os.environ.get("CB_ENCODER") or "auto").strip().lower()
+    alias = {
+        "nvenc": "h264_nvenc", "qsv": "h264_qsv",
+        "videotoolbox": "h264_videotoolbox", "mf": "h264_mf",
+        "x264": "libx264", "cpu": "libx264",
+    }
+    if pref != "auto":
+        return alias.get(pref, pref)
+    with _ENC_LOCK:
+        if _ENCODER_CACHE and not refresh:
+            return _ENCODER_CACHE
+        avail = _available_encoders()
+        chosen = "libx264"
+        for cand in ("h264_nvenc", "h264_qsv", "h264_videotoolbox", "h264_mf"):
+            if cand in avail and _probe_encoder(cand):
+                chosen = cand
+                break
+        _ENCODER_CACHE = chosen
+        return chosen
+
+
+def video_encoder_args(enc=None):
+    enc = enc or detect_video_encoder()
+    if enc == "h264_nvenc":
+        return enc, ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr", "-cq", "21", "-b:v", "0"], "yuv420p"
+    if enc == "h264_qsv":
+        return enc, ["-c:v", "h264_qsv", "-preset", "faster", "-global_quality", "21", "-look_ahead", "0"], "nv12"
+    if enc == "h264_videotoolbox":
+        return enc, ["-c:v", "h264_videotoolbox", "-q:v", "65"], "yuv420p"
+    if enc == "h264_mf":
+        return enc, ["-c:v", "h264_mf", "-rate_control", "quality", "-quality", "80"], "yuv420p"
+    preset = (os.environ.get("CB_X264_PRESET") or "veryfast").strip()
+    return "libx264", ["-c:v", "libx264", "-preset", preset, "-crf", "23"], "yuv420p"
 
 
 def run(args, timeout=900, cwd=None):
@@ -154,36 +224,51 @@ def _audio_fade(dur):
     return f"afade=t=in:st=0:d=0.15,afade=t=out:st={max(0.0, dur - 0.18):.2f}:d=0.18"
 
 
-def cut_clip(src, start, end, out, sub_name=None, cwd=None, framing="blur"):
+def cut_clip(src, start, end, out, sub_name=None, cwd=None, framing="blur", stream_copy=None):
     """Cut [start,end], reframe vertical (default: blur-pad so nobody gets cut off),
     burn subtitles (.ass) if given, polish edges with audio+video fades.
     sub_name is relative to cwd (pass the clips dir)."""
     duration = round(end - start, 2)
+    if stream_copy is True or (stream_copy is None and framing in ("copy", "none", "passthrough", None) and not sub_name):
+        copy_args = [ffmpeg(), "-y", "-ss", f"{max(0.0, start):.2f}", "-i", src,
+                     "-t", f"{duration:.2f}", "-map", "0:v:0", "-map", "0:a?",
+                     "-c", "copy", "-avoid_negative_ts", "make_zero",
+                     "-movflags", "+faststart", out]
+        try:
+            run(copy_args, cwd=cwd, timeout=max(120, int(duration * 4)))
+            return out
+        except RuntimeError:
+            if stream_copy is True:
+                raise
     complex_fg, simple_vf = _filtergraph(framing, sub_name, duration)
     af = ["-af", _audio_fade(duration)]
     base = [ffmpeg(), "-y", "-ss", f"{start:.2f}", "-i", src, "-t", f"{duration:.2f}"]
-    if complex_fg is not None:
-        args = base + ["-filter_complex", complex_fg, "-map", "[v]", "-map", "0:a?", *af,
-                       "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                       "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]
-    else:
-        args = base + ["-vf", simple_vf, "-map", "0:a?", *af,
-                       "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                       "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]
+    enc = detect_video_encoder()
+
+    def _build(use_sub, use_enc):
+        cfg, svf = _filtergraph(framing, sub_name if use_sub else None, duration)
+        ename, v_args, pix = video_encoder_args(use_enc)
+        pix_args = ["-pix_fmt", pix] if ename in ("libx264", "h264_nvenc", "h264_videotoolbox") else []
+        if cfg is not None:
+            if pix != "yuv420p" and cfg.endswith("[v]"):
+                cfg = cfg[:-3] + f",format={pix}[v]"
+            return base + ["-filter_complex", cfg, "-map", "[v]", "-map", "0:a?", *af,
+                           *v_args, *pix_args, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]
+        vf = svf + (f",format={pix}" if pix != "yuv420p" else "")
+        return base + ["-vf", vf, "-map", "0:a?", *af,
+                       *v_args, *pix_args, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]
+
     try:
-        run(args, cwd=cwd)
+        run(_build(True, enc), cwd=cwd)
     except RuntimeError:
+        if enc != "libx264":
+            try:
+                run(_build(True, "libx264"), cwd=cwd)
+                return out
+            except RuntimeError:
+                pass
         if sub_name:  # libass missing / subtitle parse issue — retry WITHOUT captions
-            complex_fg2, simple_vf2 = _filtergraph(framing, None, duration)
-            if complex_fg2 is not None:
-                args = base + ["-filter_complex", complex_fg2, "-map", "[v]", "-map", "0:a?", *af,
-                               "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                               "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]
-            else:
-                args = base + ["-vf", simple_vf2, "-map", "0:a?", *af,
-                               "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-                               "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", out]
-            run(args, cwd=cwd)
+            run(_build(False, "libx264"), cwd=cwd)
             return out + " (captions skipped: libass burn failed)"
         raise
     return out

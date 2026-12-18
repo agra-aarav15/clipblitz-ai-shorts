@@ -10,6 +10,7 @@ are retried with backoff. Every segment may carry word-level timings
 import json
 import os
 import re
+import threading
 import time
 import uuid
 import urllib.error
@@ -17,6 +18,10 @@ import urllib.request
 
 from . import ffmpeg_tools
 from .config import CONFIG, ffmpeg
+
+_MODEL_LOCK = threading.Lock()
+_MODEL_CACHE = {}
+_CUDA_UNUSABLE = False
 
 # 16 kHz mono 16-bit WAV = 32 000 bytes/sec; providers cap uploads at 25 MB.
 MAX_PART_SECS = 700  # ~22.4 MB per part, safely under the cap
@@ -215,10 +220,54 @@ def transcribe_api(wav):
     return segments
 
 
-def transcribe_local(wav):
+def _cpu_threads():
+    env = os.environ.get("CB_WHISPER_THREADS", "").strip()
+    if env.isdigit() and int(env) > 0:
+        return int(env)
+    n = os.cpu_count() or 4
+    return max(1, min(4, n // 2 if n >= 4 else n))
+
+
+def _load_whisper_model():
+    global _CUDA_UNUSABLE
     from faster_whisper import WhisperModel
-    model = WhisperModel(CONFIG["whisper_model"], device="cpu", compute_type="int8")
-    segments_iter, _info = model.transcribe(wav, word_timestamps=True)
+    name = CONFIG["whisper_model"]
+    pref = (os.environ.get("CB_WHISPER_DEVICE") or "auto").strip().lower()
+    threads = _cpu_threads()
+    with _MODEL_LOCK:
+        if pref in ("auto", "cuda") and not _CUDA_UNUSABLE:
+            try:
+                import ctranslate2
+                if ctranslate2.get_cuda_device_count() > 0:
+                    supported = set(ctranslate2.get_supported_compute_types("cuda"))
+                    for ctype in ("int8_float16", "float16", "int8_float32", "int8", "float32"):
+                        if ctype not in supported:
+                            continue
+                        key = (name, "cuda", ctype, 0)
+                        if key in _MODEL_CACHE:
+                            return _MODEL_CACHE[key], "cuda"
+                        try:
+                            m = WhisperModel(name, device="cuda", compute_type=ctype)
+                            _MODEL_CACHE[key] = m
+                            return m, "cuda"
+                        except Exception:
+                            continue
+                    _CUDA_UNUSABLE = True
+            except Exception:
+                _CUDA_UNUSABLE = True
+        key = (name, "cpu", "int8", threads)
+        if key not in _MODEL_CACHE:
+            _MODEL_CACHE[key] = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=threads)
+        return _MODEL_CACHE[key], "cpu"
+
+
+def _run_whisper(model, wav, vad_filter):
+    beam = max(1, int(os.environ.get("CB_WHISPER_BEAM", "2") or 2))
+    kw = {"word_timestamps": True, "beam_size": beam, "condition_on_previous_text": False}
+    if vad_filter:
+        kw["vad_filter"] = True
+        kw["vad_parameters"] = {"min_silence_duration_ms": 500}
+    segments_iter, _info = model.transcribe(wav, **kw)
     out = []
     for s in segments_iter:
         seg = {"start": s.start, "end": s.end, "text": s.text.strip(),
@@ -226,6 +275,24 @@ def transcribe_local(wav):
                          for w in (s.words or []) if w.word.strip()]}
         if seg["text"]:
             out.append(seg)
+    return out
+
+
+def transcribe_local(wav):
+    global _CUDA_UNUSABLE
+    vad = os.environ.get("CB_WHISPER_VAD", "1").strip().lower() not in ("0", "off", "false")
+    model, dev = _load_whisper_model()
+    try:
+        out = _run_whisper(model, wav, vad_filter=vad)
+    except Exception:
+        if dev == "cuda":
+            _CUDA_UNUSABLE = True
+            model, _ = _load_whisper_model()
+            out = _run_whisper(model, wav, vad_filter=vad)
+        else:
+            raise
+    if not out and vad:
+        out = _run_whisper(model, wav, vad_filter=False)
     return out
 
 

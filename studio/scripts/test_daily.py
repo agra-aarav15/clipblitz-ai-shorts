@@ -315,4 +315,5 @@ check("every media extension this studio accepts is recognised",
 passed = sum(1 for _n, ok, _d in RESULTS if ok)
 failed = len(RESULTS) - passed
 print(f"\n{passed} passed, {failed} failed")
-sys.exit(1 if failed else 0)
+if __name__ == "__main__":
+    sys.exit(1 if failed else 0)

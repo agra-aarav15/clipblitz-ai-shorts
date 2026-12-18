@@ -5,10 +5,119 @@ import math
 import os
 import re
 import subprocess
+import threading
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 from .config import ffmpeg, ffprobe
 from . import cinema
+
+_PROBE_LOCK = threading.Lock()
+_PROBE_CACHE = {}
+_ENC_LOCK = threading.Lock()
+_ENCODER_CACHE = None
+
+
+def _file_sig(path):
+    try:
+        st = os.stat(path)
+        return (os.path.abspath(path), st.st_size, int(st.st_mtime_ns))
+    except OSError:
+        return None
+
+
+def probe_info(path):
+    """Single cached ffprobe call returning {format, streams} for path."""
+    sig = _file_sig(path)
+    if sig is not None:
+        with _PROBE_LOCK:
+            hit = _PROBE_CACHE.get(sig)
+        if hit is not None:
+            return hit
+    out = run([ffprobe(), "-v", "error", "-print_format", "json",
+               "-show_format", "-show_streams", path]).stdout
+    data = json.loads(out)
+    if sig is not None:
+        with _PROBE_LOCK:
+            if len(_PROBE_CACHE) > 128:
+                _PROBE_CACHE.clear()
+            _PROBE_CACHE[sig] = data
+    return data
+
+
+def _available_encoders():
+    try:
+        proc = subprocess.run(
+            [ffmpeg(), "-hide_banner", "-encoders"],
+            capture_output=True, text=True, errors="replace", timeout=15,
+        )
+        return set(re.findall(r"^\s*V\S*\s+([A-Za-z0-9_]+)", proc.stdout or "", re.M))
+    except Exception:
+        return set()
+
+
+def _probe_encoder(enc):
+    """Verify an encoder actually opens on this machine (e.g., MX150 lacks NVENC)."""
+    pix = "nv12" if enc == "h264_qsv" else "yuv420p"
+    cmd = [ffmpeg(), "-y", "-v", "error",
+           "-f", "lavfi", "-i", "color=c=black:s=64x64:d=0.1:r=10",
+           "-pix_fmt", pix, "-c:v", enc]
+    if enc == "h264_qsv":
+        cmd += ["-preset", "faster", "-global_quality", "20", "-look_ahead", "0"]
+    elif enc == "h264_nvenc":
+        cmd += ["-preset", "p4", "-cq", "20"]
+    elif enc == "h264_mf":
+        cmd += ["-rate_control", "quality", "-quality", "80"]
+    cmd += ["-f", "null", "-"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=15)
+        return proc.returncode == 0
+    except Exception:
+        return False
+
+
+def detect_video_encoder(refresh=False):
+    """Return the fastest working H.264 encoder on this host (cached)."""
+    global _ENCODER_CACHE
+    pref = (os.environ.get("CB_ENCODER") or "auto").strip().lower()
+    alias = {
+        "nvenc": "h264_nvenc", "qsv": "h264_qsv",
+        "videotoolbox": "h264_videotoolbox", "mf": "h264_mf",
+        "x264": "libx264", "cpu": "libx264",
+    }
+    if pref != "auto":
+        return alias.get(pref, pref)
+    with _ENC_LOCK:
+        if _ENCODER_CACHE and not refresh:
+            return _ENCODER_CACHE
+        avail = _available_encoders()
+        chosen = "libx264"
+        for cand in ("h264_nvenc", "h264_qsv", "h264_videotoolbox", "h264_mf"):
+            if cand in avail and _probe_encoder(cand):
+                chosen = cand
+                break
+        _ENCODER_CACHE = chosen
+        return chosen
+
+
+def video_encoder_args(enc=None):
+    """Return (encoder_name, ffmpeg_args, required_pix_fmt) quality-matched to CRF 19."""
+    enc = enc or detect_video_encoder()
+    if enc == "h264_nvenc":
+        return enc, ["-c:v", "h264_nvenc", "-preset", "p4", "-rc", "vbr",
+                     "-cq", "19", "-b:v", "0", "-profile:v", "high"], "yuv420p"
+    if enc == "h264_qsv":
+        return enc, ["-c:v", "h264_qsv", "-preset", "faster",
+                     "-global_quality", "19", "-look_ahead", "0",
+                     "-profile:v", "high"], "nv12"
+    if enc == "h264_videotoolbox":
+        return enc, ["-c:v", "h264_videotoolbox", "-q:v", "65"], "yuv420p"
+    if enc == "h264_mf":
+        return enc, ["-c:v", "h264_mf", "-rate_control", "quality",
+                     "-quality", "80"], "yuv420p"
+    preset = (os.environ.get("CB_X264_PRESET") or "veryfast").strip()
+    return "libx264", ["-c:v", "libx264", "-preset", preset, "-crf", "19",
+                       "-profile:v", "high"], "yuv420p"
 
 
 def run(args, timeout=900, cwd=None):
@@ -38,10 +147,9 @@ def available():
 
 
 def duration_of(path):
-    out = run([ffprobe(), "-v", "error", "-print_format", "json", "-show_format", "-show_streams", path]).stdout
     try:
-        return float(json.loads(out)["format"]["duration"])
-    except (KeyError, ValueError):
+        return float(probe_info(path)["format"]["duration"])
+    except (KeyError, ValueError, TypeError):
         raise RuntimeError(
             "This file can't be read as a video. If it's a download, it's probably "
             "incomplete (the MP4 index is missing) — re-download it and try again."
@@ -84,6 +192,13 @@ def speech_segments(wav):
 
 
 def _video_codec(video):
+    try:
+        streams = probe_info(video).get("streams") or []
+        for st in streams:
+            if st.get("codec_type") == "video":
+                return str(st.get("codec_name") or "").lower()
+    except Exception:
+        pass
     try:
         proc = subprocess.run(
             [ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries",
@@ -137,7 +252,7 @@ def scene_cuts(video, threshold=0.30):
     try:
         proc = subprocess.run(
             [ffmpeg(), "-skip_frame", "nokey", "-i", video, "-vf",
-             f"select='gt(scene,{max(0.10, float(threshold) * 0.4)})',metadata=print:file=-",
+             f"scale=320:-2,select='gt(scene,{max(0.10, float(threshold) * 0.4)})',metadata=print:file=-",
              "-an", "-sn", "-f", "null", "-"],
             capture_output=True, text=True, errors="replace", timeout=240)
         return sorted(float(m) for m in re.findall(r"pts_time:([\d.]+)", proc.stdout))
@@ -146,6 +261,13 @@ def scene_cuts(video, threshold=0.30):
 
 
 def _video_size(path):
+    try:
+        streams = probe_info(path).get("streams") or []
+        for st in streams:
+            if st.get("codec_type") == "video" and st.get("width") and st.get("height"):
+                return int(st["width"]), int(st["height"])
+    except Exception:
+        pass
     try:
         proc = subprocess.run(
             [ffprobe(), "-v", "error", "-select_streams", "v:0", "-show_entries",
@@ -174,8 +296,7 @@ def detect_active_area(video, samples=4, seconds=2.0):
         dur = 0.0
     if dur <= 0:
         return None
-    found = []
-    for frac in (0.08, 0.30, 0.55, 0.80):
+    def _sample(frac):
         off = max(0.0, dur * frac - seconds / 2)
         try:
             proc = subprocess.run(
@@ -184,10 +305,12 @@ def detect_active_area(video, samples=4, seconds=2.0):
                  "-vf", "cropdetect=24:2:0", "-an", "-sn", "-f", "null", "-"],
                 capture_output=True, text=True, errors="replace", timeout=90)
         except (OSError, subprocess.SubprocessError):
-            continue
+            return None
         hits = re.findall(r"crop=(\d+):(\d+):(\d+):(\d+)", proc.stderr)
-        if hits:
-            found.append(tuple(int(v) for v in hits[-1]))
+        return tuple(int(v) for v in hits[-1]) if hits else None
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        found = [r for r in ex.map(_sample, (0.08, 0.30, 0.55, 0.80)) if r]
     if not found:
         return None
     w, h, x, y = Counter(found).most_common(1)[0][0]
@@ -260,9 +383,10 @@ STYLE = "force_style='Fontsize=13,Bold=1,PrimaryColour=&H00FFFFFF,OutlineColour=
 def _video_stream_index(src):
     """Pick the real moving video stream, not a cover-art still in stream 0."""
     try:
-        out = run([ffprobe(), "-v", "error", "-select_streams", "v",
-                   "-show_streams", "-of", "json", src], timeout=20).stdout
-        streams = json.loads(out).get("streams") or []
+        streams = [st for st in (probe_info(src).get("streams") or [])
+                   if st.get("codec_type") == "video"]
+        if not streams:
+            return 0
         best, best_score = 0, -1
         for st in streams:
             idx = int(st.get("index", 0))
@@ -275,7 +399,8 @@ def _video_stream_index(src):
             except (TypeError, ValueError):
                 dur = 0.0
             codec = str(st.get("codec_name") or "").lower()
-            score = (1 if frames > 1 else 0) + (1 if dur > 0.1 else 0) +                     (1 if codec not in ("mjpeg", "png", "bmp") else 0)
+            score = (1 if frames > 1 else 0) + (1 if dur > 0.1 else 0) + \
+                    (1 if codec not in ("mjpeg", "png", "bmp") else 0)
             if score > best_score:
                 best, best_score = idx, score
         return best
@@ -308,8 +433,22 @@ def _focus_x_expr(path, active=None):
             return inside
         return f"max(0\\,min(iw-ih*9/16\\,{desired}))"
 
-    expr = x(path[-1][1])
-    for (t0, f0), (t1, f1) in reversed(list(zip(path, path[1:]))):
+    fracs = [float(f) for _, f in path]
+    if max(fracs) - min(fracs) <= 0.015:
+        avg = sum(fracs) / len(fracs)
+        return x(avg)
+
+    # Coalesce consecutive points whose x hardly moved so ffmpeg's per-frame
+    # expression tree stays small and fast to evaluate.
+    compact = [path[0]]
+    for pt in path[1:-1]:
+        if abs(float(pt[1]) - float(compact[-1][1])) > 0.008:
+            compact.append(pt)
+    if len(path) > 1:
+        compact.append(path[-1])
+
+    expr = x(compact[-1][1])
+    for (t0, f0), (t1, f1) in reversed(list(zip(compact, compact[1:]))):
         if t1 <= t0:
             continue
         seg = (f"({x(f0)}+({x(f1)}-{x(f0)})*"
@@ -354,12 +493,12 @@ def _filtergraph(framing, sub_name, dur=0.0, grade_film=False, grain=False, rati
     active_w = f"min(iw*{safe_frac:.4f}\\,ih*9/16)" if active else "min(iw\\,ih*9/16)"
     if framing == "crop-left":
         x = f"iw*{lo:.4f}" if active else "0"
-        return None, (f"crop=w={active_w}:h=min(ih\\,iw*16/9):x={x}:y=(ih-oh)/2,"
-                      f"scale={W}:{H},fps=30{zoom},{fv_in},{fv_out}{grade}{sub}")
+        return None, (f"fps=30,crop=w={active_w}:h=min(ih\\,iw*16/9):x={x}:y=(ih-oh)/2,"
+                      f"scale={W}:{H}{zoom},{fv_in},{fv_out}{grade}{sub}")
     if framing == "crop-right":
         x = f"iw*{hi:.4f}-ow" if active else "iw-ow"
-        return None, (f"crop=w={active_w}:h=min(ih\\,iw*16/9):x={x}:y=(ih-oh)/2,"
-                      f"scale={W}:{H},fps=30{zoom},{fv_in},{fv_out}{grade}{sub}")
+        return None, (f"fps=30,crop=w={active_w}:h=min(ih\\,iw*16/9):x={x}:y=(ih-oh)/2,"
+                      f"scale={W}:{H}{zoom},{fv_in},{fv_out}{grade}{sub}")
     if framing in ("crop", "auto"):
         if framing == "auto" and focus_path:
             x = _focus_x_expr(focus_path, active)
@@ -367,24 +506,24 @@ def _filtergraph(framing, sub_name, dur=0.0, grade_film=False, grain=False, rati
             x = ("(iw-ow)/2" if crop_x is None else fixed_x(crop_x))
             if active and crop_x is None:
                 x = f"iw*{(lo + hi) / 2:.4f}-ow/2"
-        return None, (f"crop=w={active_w}:h=min(ih\\,iw*16/9):x={x}:y=(ih-oh)/2,"
-                      f"scale={W}:{H},fps=30{zoom},{fv_in},{fv_out}{grade}{sub}")
+        return None, (f"fps=30,crop=w={active_w}:h=min(ih\\,iw*16/9):x={x}:y=(ih-oh)/2,"
+                      f"scale={W}:{H}{zoom},{fv_in},{fv_out}{grade}{sub}")
     if framing == "focus":
         x = _focus_x_expr(focus_path, active) or (
             f"iw*{(lo + hi) / 2:.4f}-ow/2" if active else "(iw-ow)/2")
         # min() keeps a portrait source from asking for a crop wider than the frame.
-        return None, (f"crop=w={active_w}:h=min(ih\\,iw*16/9):"
-                      f"x={x}:y=(ih-oh)/2,scale={W}:{H},fps=30{zoom},"
+        return None, (f"fps=30,crop=w={active_w}:h=min(ih\\,iw*16/9):"
+                      f"x={x}:y=(ih-oh)/2,scale={W}:{H}{zoom},"
                       f"{fv_in},{fv_out}{grade}{sub}")
     # blur-pad: full frame visible, background = a low-resolution blurred copy.
     # Blurring at 1/4 size and scaling back is visually identical here and several
     # times cheaper than boxblur=20:5 on the full 1080x1920 canvas.
     bw, bh = max(2, (W // 4) // 2 * 2), max(2, (H // 4) // 2 * 2)
-    chain = (f"[{vsrc}]setpts=PTS-STARTPTS,split=2[bg][fg];"
+    chain = (f"[{vsrc}]setpts=PTS-STARTPTS,fps=30,split=2[bg][fg];"
              f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,"
-             f"crop={W}:{H},scale={bw}:{bh},boxblur=6:2,scale={W}:{H}[bgb];"
+             f"crop={W}:{H},scale={bw}:{bh},boxblur=6:2,scale={W}:{H}:flags=bilinear[bgb];"
              "[fg]scale=%d:-2[fgs];" % W +
-             f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p,fps=30{zoom},{fv_in},{fv_out}{grade}{sub}[v]")
+             f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p{zoom},{fv_in},{fv_out}{grade}{sub}[v]")
     return chain, None
 
 
@@ -420,16 +559,16 @@ def _facecam_graph(sub_name, dur, face_box, W, H, grade_film=False,
              if grade_film else "")
     game_y = top_h
     chain = (
-        f"[0:v]setpts=PTS-STARTPTS,split=3[fc_bg][fc_cam][fc_game];"
+        f"[0:v]setpts=PTS-STARTPTS,fps=30,split=3[fc_bg][fc_cam][fc_game];"
         # A full-height blurred background keeps the frame designed instead of
         # leaving black bars around the native-resolution game panel.
         f"[fc_bg]scale={max(2, W // 4)}:{max(2, H // 4)}:force_original_aspect_ratio=increase,"
         f"crop={max(2, W // 4)}:{max(2, H // 4)},boxblur=6:2,"
-        f"scale={W}:{H}:flags=lanczos,eq=brightness=-0.28:saturation=0.68[fc_bg2];"
+        f"scale={W}:{H}:flags=bilinear,eq=brightness=-0.28:saturation=0.68[fc_bg2];"
         # Face card, slightly larger than the old 520x320 card and never stretched.
         f"[fc_cam]crop=w=iw*{fw:.4f}:h=ih*{fh:.4f}:x=iw*{x:.4f}:y=ih*{y:.4f},"
         f"crop=w=iw:h=ih*0.78:y=ih*0.10,"  # drop the view bar and chat strip
-        f"scale={card_w}:{card_h}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"scale={card_w}:{card_h}:force_original_aspect_ratio=increase:flags=bicubic,"
         f"crop={card_w}:{card_h},setsar=1[fc_face];"
         f"[fc_bg2]drawbox=x={card_x}:y={card_y}:w={card_w}:h={card_h}:"
         f"color=black@0.72:t=fill,"
@@ -440,14 +579,14 @@ def _facecam_graph(sub_name, dur, face_box, W, H, grade_film=False,
         # Trim the bottom 12% first. Live games burn their own subtitles there;
         # keeping them would print two captions at once.
         f"[fc_game]crop=w=iw:h=ih*0.88:x=0:y=0,"
-        f"scale={W}:{W}:force_original_aspect_ratio=increase:flags=lanczos,"
+        f"scale={W}:{W}:force_original_aspect_ratio=increase:flags=bicubic,"
         f"crop={W}:{W}:x=(iw-ow)/2:y=0,setsar=1[fc_game2];"
         f"[fc_top][fc_game2]overlay=0:{game_y}[fc_mid];"
         # A quiet caption band; the ASS text sits above YouTube's bottom UI.
         f"[fc_mid]drawbox=x=0:y={game_y + game_h}:w={W}:h={bottom_h}:"
         f"color=black@0.48:t=fill,"
         f"drawbox=x=0:y={game_y + game_h}:w={W}:h=2:color=white@0.12:t=fill[fc_stack];"
-        f"[fc_stack]format=yuv420p,fps=30,{fv_in},{fv_out}{grade}{sub}[v]"
+        f"[fc_stack]format=yuv420p,{fv_in},{fv_out}{grade}{sub}[v]"
     )
     return chain
 
@@ -473,6 +612,23 @@ def thumbnail(src, at, out, width=540):
 
 def av_start_times(src):
     """Return (video_start, audio_start) stream PTS, or (0, 0)."""
+    try:
+        v = a = None
+        for st in (probe_info(src).get("streams") or []):
+            kind = str(st.get("codec_type") or "").strip()
+            raw = st.get("start_time")
+            try:
+                t = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if kind == "video" and v is None:
+                v = t
+            elif kind == "audio" and a is None:
+                a = t
+        if v is not None or a is not None:
+            return (0.0 if v is None else v, 0.0 if a is None else a)
+    except Exception:
+        pass
     try:
         proc = subprocess.run(
             [ffprobe(), "-v", "error", "-show_entries",
@@ -510,24 +666,88 @@ def av_start_offset(src):
     return round(v - a, 3)
 
 
+def _can_stream_copy(src, framing, sub_name, grade, grain, vignette, auto_zoom,
+                     ratio, focus_path, active, facecam_box, v_start, a_start,
+                     stream_copy=None):
+    """True when a plain trim can safely use -c copy without re-encoding."""
+    if stream_copy is False:
+        return False
+    if sub_name or grade or grain or auto_zoom or facecam_box or focus_path or active:
+        return False
+    plain_framing = framing in ("copy", "none", "passthrough", None)
+    if stream_copy is True:
+        return True
+    if not plain_framing:
+        if vignette or abs(v_start - a_start) > 0.1:
+            return False
+        sw, sh = _video_size(src)
+        tw, th = cinema.ratio_size(ratio)
+        if not sw or not sh or sw != tw or sh != th:
+            return False
+    vcodec = _video_codec(src)
+    if vcodec and vcodec not in ("h264", "hevc", "h265"):
+        return False
+    try:
+        for st in (probe_info(src).get("streams") or []):
+            if st.get("codec_type") == "audio":
+                ac = str(st.get("codec_name") or "").lower()
+                if ac and ac not in ("aac", "mp3", "ac3", "eac3"):
+                    return False
+                break
+    except Exception:
+        pass
+    return True
+
+
+def _build_encode_cmd(base, vsrc, complex_fg, simple_vf, video_trim_at, af, out, enc):
+    enc_name, v_args, pix_fmt = video_encoder_args(enc)
+    pix_args = ["-pix_fmt", pix_fmt] if enc_name in ("libx264", "h264_nvenc", "h264_videotoolbox") else []
+    if complex_fg is not None:
+        fg = complex_fg
+        if pix_fmt != "yuv420p" and fg.endswith("[v]"):
+            fg = fg[:-3] + f",format={pix_fmt}[v]"
+        return base + ["-filter_complex", fg, "-map", "[v]", "-map", "0:a?", *af,
+                       *v_args, *pix_args, "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]
+    vtrim = ("trim=start=%.3f," % video_trim_at) if video_trim_at > 0.001 else ""
+    vf = vtrim + "setpts=PTS-STARTPTS," + simple_vf
+    if pix_fmt != "yuv420p":
+        vf += f",format={pix_fmt}"
+    return base + ["-vf", vf, "-map", vsrc, "-map", "0:a?", *af,
+                   *v_args, *pix_args,
+                   "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]
+
+
 def cut_clip(src, start, end, out, sub_name=None, cwd=None, framing="focus",
              grade=True, grain=False, ratio="9:16", audio_lead=0.0, crop_x=None,
              vignette=True, auto_zoom=False, focus_path=None, active=None,
-             facecam_box=None):
+             facecam_box=None, stream_copy=None):
     """Cut [start,end], reframe vertical (default: focus crop that follows the
     subject), burn subtitles (.ass) if given, polish edges with audio+video fades.
-    sub_name is relative to cwd (pass the clips dir)."""
+    Uses a stream-copy trim path when no transforms/captions are needed, and
+    hardware video encoding (NVENC/QSV/VideoToolbox/MF) when available."""
     duration = round(end - start, 2)
     v_start, a_start = av_start_times(src)
     common_start = max(v_start, a_start)
     audio_lead = max(0.0, common_start - a_start)
     video_lead = max(0.0, common_start - v_start)
-    # atrim/trim times are stream PTS, not elapsed time. With audio PTS 1.4 and
-    # video 6.05, trimming audio at 6.05 drops the 4.65s lead; trimming at 4.65
-    # dropped only 3.25s and left the audio 1.4s early.
     audio_trim_at = common_start if audio_lead > 0.001 else 0.0
     video_trim_at = common_start if video_lead > 0.001 else 0.0
     vsrc = f"0:{_video_stream_index(src)}"
+
+    if _can_stream_copy(src, framing, sub_name, grade, grain, vignette, auto_zoom,
+                         ratio, focus_path, active, facecam_box, v_start, a_start,
+                         stream_copy=stream_copy):
+        copy_args = [ffmpeg(), "-y", "-ss", f"{max(0.0, start):.2f}", "-i", src,
+                     "-t", f"{duration:.2f}", "-map", vsrc, "-map", "0:a?",
+                     "-c", "copy", "-avoid_negative_ts", "make_zero",
+                     "-movflags", "+faststart", out]
+        try:
+            run(copy_args, cwd=cwd, timeout=max(120, int(duration * 4)))
+            return out
+        except RuntimeError:
+            if stream_copy is True and framing in ("copy", "none", "passthrough", None):
+                raise
+
     if facecam_box:
         from . import cinema
         fw, fh = cinema.ratio_size(ratio)
@@ -543,31 +763,26 @@ def cut_clip(src, start, end, out, sub_name=None, cwd=None, framing="focus",
                                              crop_x=crop_x, vignette=vignette,
                                              auto_zoom=auto_zoom, focus_path=focus_path,
                                              vsrc=vsrc, active=active)
-    # The old J-cut delayed audio without delaying picture, which put sound 350 ms
-    # late. It is disabled until a real audio-lead graph (with caption shift) exists.
     lead = 0.0
     atrim = ("atrim=start=%.3f," % audio_trim_at) if audio_trim_at > 0.001 else ""
     af = ["-af", atrim + "asetpts=PTS-STARTPTS," + _audio_fade(duration)]
     if lead > 0.01:
-        # pull the picture a touch later so the audio (which starts at -ss start-lead) is already
-        # running when the picture appears — the incoming cut "leads" with sound
         af = ["-af", f"asetpts=PTS-STARTPTS,adelay={int(lead * 1000)}|{int(lead * 1000)}," + _audio_fade(duration + lead)]
     base = [ffmpeg(), "-y", "-ss", f"{max(0.0, start - lead):.2f}", "-i", src,
             "-t", f"{(duration + lead):.2f}"]
-    if complex_fg is not None:
-        args = base + ["-filter_complex", complex_fg, "-map", "[v]", "-map", "0:a?", *af,
-                       "-c:v", "libx264", "-preset", "fast", "-crf", "19",
-                       "-profile:v", "high", "-pix_fmt", "yuv420p",
-                       "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]
-    else:
-        vtrim = ("trim=start=%.3f," % video_trim_at) if video_trim_at > 0.001 else ""
-        args = base + ["-vf", vtrim + "setpts=PTS-STARTPTS," + simple_vf, "-map", vsrc, "-map", "0:a?", *af,
-                       "-c:v", "libx264", "-preset", "fast", "-crf", "19",
-                       "-profile:v", "high", "-pix_fmt", "yuv420p",
-                       "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]
+    enc = detect_video_encoder()
+    timeout = max(900, int((duration + lead) * 12))
+    args = _build_encode_cmd(base, vsrc, complex_fg, simple_vf, video_trim_at, af, out, enc)
     try:
-        run(args, cwd=cwd, timeout=max(900, int((duration + lead) * 12)))
+        run(args, cwd=cwd, timeout=timeout)
     except RuntimeError:
+        if enc != "libx264":
+            try:
+                args_cpu = _build_encode_cmd(base, vsrc, complex_fg, simple_vf, video_trim_at, af, out, "libx264")
+                run(args_cpu, cwd=cwd, timeout=timeout)
+                return out
+            except RuntimeError:
+                pass
         if sub_name:  # libass missing / subtitle parse issue — retry WITHOUT captions
             if facecam_box:
                 from . import cinema
@@ -582,18 +797,8 @@ def cut_clip(src, start, end, out, sub_name=None, cwd=None, framing="focus",
                                                        auto_zoom=auto_zoom,
                                                        focus_path=focus_path, vsrc=vsrc,
                                                        active=active)
-            if complex_fg2 is not None:
-                args = base + ["-filter_complex", complex_fg2, "-map", "[v]", "-map", "0:a?", *af,
-                               "-c:v", "libx264", "-preset", "fast", "-crf", "19",
-                               "-profile:v", "high", "-pix_fmt", "yuv420p",
-                               "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]
-            else:
-                vtrim = ("trim=start=%.3f," % video_trim_at) if video_trim_at > 0.001 else ""
-                args = base + ["-vf", vtrim + "setpts=PTS-STARTPTS," + simple_vf2, "-map", vsrc, "-map", "0:a?", *af,
-                               "-c:v", "libx264", "-preset", "fast", "-crf", "19",
-                               "-profile:v", "high", "-pix_fmt", "yuv420p",
-                               "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]
-            run(args, cwd=cwd, timeout=max(900, int((duration + lead) * 12)))
+            args2 = _build_encode_cmd(base, vsrc, complex_fg2, simple_vf2, video_trim_at, af, out, "libx264")
+            run(args2, cwd=cwd, timeout=timeout)
             return out + " (captions skipped: libass burn failed)"
         raise
     return out
@@ -666,7 +871,7 @@ def excitement_peaks(series, mean_db, top_frac=0.30, merge_gap=6.0):
     return [(round(a, 2), round(b, 2), round(h, 2)) for a, b, h in merged if b - a >= 4.0]
 
 
-def laughter_regions(wav, base_wav=None):
+def laughter_regions(wav, base_wav=None, mean_db=None):
     """Detect audience/panel laughter acoustically — the strongest viral signal for
     comedy/podcast content. Method: band-pass 300-6000 Hz (speech/laughter band),
     loudness delta vs the rolling baseline, moderate zero-crossing rate. Returns
@@ -692,8 +897,9 @@ def laughter_regions(wav, base_wav=None):
             series.append((t, db))
     if len(series) < 8:
         return []
-    ref = base_wav if base_wav else wav
-    _, mean_db = loudness_profile(ref)
+    if mean_db is None:
+        ref = base_wav if base_wav else wav
+        _, mean_db = loudness_profile(ref)
     # laughter = energy bursts clearly above the video's own baseline
     thresh = mean_db + 7.0
     raw_regions, cur = [], None

@@ -12,9 +12,12 @@ import re
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from . import (apex, argon, captions, cinema, ffmpeg_tools, hardware, ingest, learning,
                rights, social, stt, virality)
+
+_SAVE_LOCK = threading.Lock()
 
 
 def _vision():
@@ -74,19 +77,49 @@ def _active_area_cached(src_path):
         try:
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
+            if isinstance(data, dict) and "area" in data:
+                val = data["area"]
+                return tuple(float(v) for v in val) if isinstance(val, list) and len(val) == 4 else None
             if isinstance(data, list) and len(data) == 4:
                 return tuple(float(v) for v in data)
         except (OSError, ValueError, TypeError):
             pass
     area = ffmpeg_tools.detect_active_area(src_path)
-    if path and area:
+    if path:
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
-                json.dump(list(area), f)
+                json.dump({"area": list(area) if area else None}, f)
         except OSError:
             pass
     return area
+
+
+def _caption_band_cached(src_path, vision_mod):
+    """Cache burned-in source caption detection per unchanged source file."""
+    path = _source_cache_path(src_path, "capband")
+    if path:
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and "band" in data:
+                val = data["band"]
+                return tuple(float(v) for v in val) if isinstance(val, list) and len(val) == 2 else None
+        except (OSError, ValueError, TypeError):
+            pass
+    band = None
+    try:
+        band = vision_mod.caption_band(src_path, samples=6)
+    except Exception:
+        band = None
+    if path:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"band": list(band) if band else None}, f)
+        except OSError:
+            pass
+    return band
 
 DEMO_WORDS = ["watch", "clipblitz", "turn", "this", "test", "video", "into", "vertical",
               "clips", "with", "animated", "captions", "in", "every", "style"]
@@ -162,14 +195,15 @@ def _load_jobs():
 
 
 def save():
-    try:
-        os.makedirs(CONFIG["data_dir"], exist_ok=True)
-        tmp = JOBS_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(list(JOBS.values())[-40:], f)  # keep the last 40 jobs
-        os.replace(tmp, JOBS_FILE)
-    except OSError:
-        pass
+    with _SAVE_LOCK:
+        try:
+            os.makedirs(CONFIG["data_dir"], exist_ok=True)
+            tmp = JOBS_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(list(JOBS.values())[-40:], f)  # keep the last 40 jobs
+            os.replace(tmp, JOBS_FILE)
+        except OSError:
+            pass
 
 
 _load_jobs()
@@ -541,69 +575,63 @@ def process(job_id, src_path):
         duration = ffmpeg_tools.duration_of(src_path)  # fails with a clear message if unreadable
         _set(job_, duration=duration)
 
-        _set(job_, stage="measuring the active picture area", progress=6)
-        active_area = _active_area_cached(src_path)
-        _set(job_, active_area=list(active_area) if active_area else None)
-
-        _set(job_, stage="extracting audio", progress=8)
         wav = os.path.join(tmp_dir, f"{job_id}.wav")
-        ffmpeg_tools.extract_audio(src_path, wav)
-
-        _set(job_, stage="reading the audio's energy profile", progress=12)
-        energy = ffmpeg_tools.loudness_profile(wav)
-        _set(job_, stage="detecting audience laughter (acoustic)", progress=14)
-        laughs = ffmpeg_tools.laughter_regions(wav)
-        _set(job_, laughs=len(laughs))
-        _set(job_, stage="finding the peak moments (audio + camera cuts)", progress=17)
-        scenes = _scene_cuts_cached(src_path)
-        _set(job_, scenes=len(scenes))
-
-        source_caption_band = None
         v = _vision()
-        if eng == "argon" and v and v.available():
-            _set(job_, stage="checking for burned-in source captions", progress=18)
-            try:
-                source_caption_band = v.caption_band(src_path, samples=6)
-            except Exception:
-                source_caption_band = None
-            _set(job_, source_caption_band=source_caption_band)
+        _set(job_, stage="analysing audio, visuals & transcript", progress=10)
 
-        # ---- cinema measurement ----
-        # B2 needs real shot boundaries AND per-second motion because it re-times cuts to
-        # scene grammar. ARGON uses the scene cuts that were already measured for peak
-        # mining: that is enough for its visual feature and its shot-boundary anchors, and
-        # it avoids a second, expensive ffmpeg pass. ProX and APEX skip this entirely.
-        cinema_marks, motion = None, None
-        if eng in ("b2", "both"):
-            _set(job_, stage="cinema map: shots + motion", progress=18)
+        def _audio_branch():
+            ffmpeg_tools.extract_audio(src_path, wav)
+            en = ffmpeg_tools.loudness_profile(wav)
+            with ThreadPoolExecutor(max_workers=2) as aex:
+                f_laugh = aex.submit(ffmpeg_tools.laughter_regions, wav, None, en[1])
+                segs = ingest.captions_for(src_path)
+                if segs:
+                    tx_mode = "captions"
+                else:
+                    tx_mode = stt_mode()
+                    segs = stt.transcribe_cached(wav, tx_mode, source=src_path)
+                lgs = f_laugh.result()
+            return en, lgs, segs, tx_mode
+
+        def _cinema_branch():
             scene_cache = os.path.join(CONFIG["data_dir"], "cache", f"{job_id}-scenes.json")
-            cinema_marks = cinema.load_scene_cache(scene_cache)
-            if not cinema_marks:
-                cinema_marks = cinema.scene_map(src_path)
-                cinema.save_scene_cache(scene_cache, cinema_marks)
-            _set(job_, shots=len(cinema_marks))
-            motion = cinema.motion_map(src_path, 0.0, duration)
-            _set(job_, motion_points=len(motion))
-        elif eng == "argon":
-            cinema_marks = [(round(float(t), 2), 1.0) for t in scenes]
-            _set(job_, shots=len(cinema_marks), motion_points=0)
+            marks = cinema.load_scene_cache(scene_cache)
+            if not marks:
+                marks = cinema.scene_map(src_path)
+                cinema.save_scene_cache(scene_cache, marks)
+            mot = cinema.motion_map(src_path, 0.0, duration)
+            return marks, mot
 
-        # YouTube links already carry a timed transcript. Reading it first means the
-        # link -> clips path needs no speech-to-text key at all; local uploads (and
-        # videos without captions) still go through STT.
-        _set(job_, stage="reading the source transcript", progress=20)
-        segments = ingest.captions_for(src_path)
-        if segments:
-            mode = "captions"
-            _set(job_, stage=f"using the source captions ({len(segments)} blocks)",
-                 progress=40)
-        else:
-            mode = stt_mode()
-            _set(job_, stage="transcribing", progress=20)
-            segments = stt.transcribe_cached(wav, mode, source=src_path)
-            _set(job_, stage=f"transcribed via {mode} ({len(segments)} blocks)",
-                 progress=40)
-        _set(job_, segments=segments)
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            f_audio = ex.submit(_audio_branch)
+            f_active = ex.submit(_active_area_cached, src_path)
+            f_scenes = ex.submit(_scene_cuts_cached, src_path)
+            f_capband = (ex.submit(_caption_band_cached, src_path, v)
+                         if (eng == "argon" and v and v.available()) else None)
+            f_cinema = ex.submit(_cinema_branch) if eng in ("b2", "both") else None
+
+            energy, laughs, segments, mode = f_audio.result()
+            active_area = f_active.result()
+            scenes = f_scenes.result()
+            source_caption_band = f_capband.result() if f_capband else None
+            if f_cinema:
+                cinema_marks, motion = f_cinema.result()
+            elif eng == "argon":
+                cinema_marks = [(round(float(t), 2), 1.0) for t in scenes]
+                motion = None
+            else:
+                cinema_marks, motion = None, None
+
+        _set(job_,
+             active_area=list(active_area) if active_area else None,
+             laughs=len(laughs),
+             scenes=len(scenes),
+             source_caption_band=source_caption_band,
+             shots=len(cinema_marks) if cinema_marks else 0,
+             motion_points=len(motion) if motion else 0,
+             segments=segments,
+             stage=f"{'using source captions' if mode == 'captions' else f'transcribed via {mode}'} ({len(segments)} blocks)",
+             progress=40)
 
         _set(job_, stage=f"{ENGINES[eng]['name']}: mining + measuring candidates", progress=52)
         # engine selects which selection pass runs. "both" passes None to the story engine
@@ -659,16 +687,34 @@ def process(job_id, src_path):
                 variants.append((mi, m, "argon", m["start"], m["end"]))
 
         total = max(len(variants), 1)
-        for i, (mi, m, veng, v0, v1) in enumerate(variants):
-            _set(job_, stage=f"rendering clip {i + 1}/{total} ({ENGINES[veng]['name']})",
-                 progress=64 + int(30 * i / total))
-            base = f"{job_id}_{i + 1}"
-            clip = _render_clip(job_, src_path, dict(m, start=v0, end=v1), base, clips_dir,
-                                engine=veng)
-            clip["rank"] = i + 1
-            clip["moment"] = mi
-            job_["clips"].append(clip)
-            save()
+        workers = int(os.environ.get("CB_RENDER_WORKERS", "2") or 2)
+        workers = max(1, min(workers, total))
+        if workers == 1:
+            for i, (mi, m, veng, v0, v1) in enumerate(variants):
+                _set(job_, stage=f"rendering clip {i + 1}/{total} ({ENGINES[veng]['name']})",
+                     progress=64 + int(30 * i / total))
+                base = f"{job_id}_{i + 1}"
+                clip = _render_clip(job_, src_path, dict(m, start=v0, end=v1), base, clips_dir,
+                                    engine=veng)
+                clip["rank"] = i + 1
+                clip["moment"] = mi
+                job_["clips"].append(clip)
+                save()
+        else:
+            _set(job_, stage=f"rendering {total} clips in parallel ({workers} workers)", progress=66)
+            def _do_render(idx_item):
+                i, (mi, m, veng, v0, v1) = idx_item
+                base = f"{job_id}_{i + 1}"
+                clip = _render_clip(job_, src_path, dict(m, start=v0, end=v1), base, clips_dir,
+                                    engine=veng)
+                clip["rank"] = i + 1
+                clip["moment"] = mi
+                return i, clip
+            with ThreadPoolExecutor(max_workers=workers) as rex:
+                rendered = list(rex.map(_do_render, enumerate(variants)))
+            rendered.sort(key=lambda pair: pair[0])
+            job_["clips"].extend(clip for _, clip in rendered)
+            _set(job_, progress=94)
 
         _set(job_, status="done", stage=f"top {len(job_['clips'])} clips ready", progress=96)
 

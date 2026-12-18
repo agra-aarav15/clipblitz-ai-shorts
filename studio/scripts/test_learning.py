@@ -111,7 +111,11 @@ def test_learning_question_hooks_and_reset():
 
 # ------------------------------------------------------------------ rights gate
 
-def test_rights_gate(tmp_calls):
+def test_rights_gate(tmp_calls=None):
+    if tmp_calls is None:
+        tmp_calls = []
+        social.post_clip = lambda job, i, targets, on_update=None, wait=False: tmp_calls.append((i, targets))
+        social.youtube_connected = lambda: False
     job = {"id": "gate1", "clips": [clip(), clip()], "auto_post": True, "engine_id": "b2",
            "rights_ok": None, "rights_pending": True, "privacy": "public"}
     pipeline.JOBS["gate1"] = job

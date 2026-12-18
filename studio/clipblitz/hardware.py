@@ -57,10 +57,19 @@ def _ffmpeg_ok():
         return False
 
 
+def _encoder_name():
+    try:
+        from . import ffmpeg_tools
+        return ffmpeg_tools.detect_video_encoder()
+    except Exception:
+        return "libx264"
+
+
 def _probe():
     cores = os.cpu_count() or 1
     ram = round(_ram_gb(), 1)
     ffmpeg_ok = _ffmpeg_ok()
+    encoder = _encoder_name() if ffmpeg_ok else None
     problems = []
     if cores < MIN_CORES:
         problems.append(f"only {cores} CPU core" + ("" if cores == 1 else "s"))
@@ -73,7 +82,7 @@ def _probe():
                   "Use your laptop or PC to render them.")
     else:
         reason = "ready"
-    return {"cores": cores, "ram_gb": ram, "ffmpeg": ffmpeg_ok,
+    return {"cores": cores, "ram_gb": ram, "ffmpeg": ffmpeg_ok, "encoder": encoder,
             "render_capable": not problems, "reason": reason}
 
 

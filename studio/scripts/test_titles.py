@@ -24,4 +24,5 @@ ok = len(" ".join(long)) <= 90 and len(long) > 0
 print(("[PASS] " if ok else "[FAIL] ") + "long titles are cut at a word boundary")
 failed += 0 if ok else 1
 print(f"{len(CASES) + 1 - failed} passed, {failed} failed")
-raise SystemExit(1 if failed else 0)
+if __name__ == "__main__":
+    raise SystemExit(1 if failed else 0)

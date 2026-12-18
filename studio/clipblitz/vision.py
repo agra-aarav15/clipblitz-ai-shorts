@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 
 try:  # optional on purpose
     import cv2  # type: ignore
@@ -21,6 +22,19 @@ except Exception:  # pragma: no cover - the normal fallback path
     np = None
 
 from .config import ffmpeg, ffprobe
+from . import ffmpeg_tools
+
+_VISION_LOCK = threading.Lock()
+_VISION_CACHE = {}
+
+
+def _cache_key(kind, src, start, end, samples):
+    try:
+        st = os.stat(src)
+        return (kind, os.path.abspath(src), st.st_size, int(st.st_mtime_ns),
+                round(float(start), 2), round(float(end), 2), int(samples))
+    except OSError:
+        return None
 
 
 def available():
@@ -32,16 +46,7 @@ def _even(n):
 
 
 def _probe_size(src):
-    try:
-        out = subprocess.run(
-            [ffprobe(), "-v", "error", "-select_streams", "v:0",
-             "-show_entries", "stream=width,height", "-of", "csv=p=0", src],
-            capture_output=True, text=True, timeout=15,
-        ).stdout.strip()
-        w, h = out.split(",")[:2]
-        return int(w), int(h)
-    except Exception:
-        return 0, 0
+    return ffmpeg_tools._video_size(src)
 
 
 def _detectors():
@@ -60,7 +65,7 @@ def _detectors():
     return frontal, profile
 
 
-def _frames(src, start, end, count):
+def _frames(src, start, end, count, width=1280):
     """Extract a few small frames with ffmpeg. Returns [(path, w, h)]."""
     if not src or not os.path.isfile(src):
         return []
@@ -73,11 +78,11 @@ def _frames(src, start, end, count):
     tmp = tempfile.mkdtemp(prefix="cb_faces_")
     pattern = os.path.join(tmp, "f_%02d.jpg")
     # 480px was too small for a corner webcam: a face that is ~120px in a 1080p
-    # source becomes ~30px here, right at the Haar detector's floor. 960px roughly
-    # doubles the face and is still only a few JPEGs per clip.
+    # source becomes ~30px here, right at the Haar detector's floor. 960-1280px
+    # keeps small webcams detectable; 640px is plenty for full-body focus/captions.
     cmd = [ffmpeg(), "-v", "error", "-nostdin", "-ss", f"{max(0.0, float(start)):.3f}",
            "-i", src, "-t", f"{span:.3f}",
-           "-vf", f"fps={rate:.3f},scale=1280:-2", "-frames:v", str(max(1, count)),
+           "-vf", f"fps={rate:.3f},scale={int(width)}:-2", "-frames:v", str(max(1, count)),
            "-q:v", "3", pattern]
     try:
         subprocess.run(cmd, capture_output=True, timeout=90)
@@ -426,11 +431,17 @@ def focus_path(src, start, end, samples=8):
     """
     if cv2 is None or not src or not os.path.isfile(src):
         return []
+    key = _cache_key("focus", src, start, end, samples)
+    if key is not None:
+        with _VISION_LOCK:
+            hit = _VISION_CACHE.get(key)
+        if hit is not None:
+            return list(hit)
     frontal, profile = _detectors()
     if frontal is None and profile is None:
         return []
     duration = max(0.2, float(end) - float(start))
-    frames = _frames(src, start, end, max(3, int(samples or 8)))
+    frames = _frames(src, start, end, max(3, int(samples or 8)), width=640)
     if not frames:
         return []
     raw = []
@@ -450,8 +461,14 @@ def focus_path(src, start, end, samples=8):
             window = raw[max(0, i - 1):i + 2]
             smooth.append(sorted(window)[len(window) // 2])
         n = len(smooth)
-        return [(round(duration * i / max(1, n - 1), 3), round(x, 4))
-                for i, x in enumerate(smooth)]
+        res = [(round(duration * i / max(1, n - 1), 3), round(x, 4))
+               for i, x in enumerate(smooth)]
+        if key is not None:
+            with _VISION_LOCK:
+                if len(_VISION_CACHE) > 256:
+                    _VISION_CACHE.clear()
+                _VISION_CACHE[key] = list(res)
+        return res
     except Exception:
         return []
     finally:
@@ -468,12 +485,7 @@ def focus_path(src, start, end, samples=8):
 
 def _probe_duration(src):
     try:
-        out = subprocess.run(
-            [ffprobe(), "-v", "error", "-show_entries", "format=duration",
-             "-of", "default=nw=1:nk=1", src],
-            capture_output=True, text=True, timeout=15,
-        ).stdout.strip()
-        return max(0.0, float(out))
+        return max(0.0, float(ffmpeg_tools.duration_of(src)))
     except Exception:
         return 0.0
 
@@ -533,7 +545,7 @@ def caption_band(src, samples=8):
     duration = _probe_duration(src)
     if duration <= 0:
         return None
-    frames = _frames(src, 0.0, duration, max(4, int(samples or 8)))
+    frames = _frames(src, 0.0, duration, max(4, int(samples or 8)), width=640)
     if not frames:
         return None
     try:

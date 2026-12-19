@@ -11,12 +11,14 @@ import re
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 
 from . import captions, ffmpeg_tools, social, stt, virality
 from .config import CONFIG
 
 JOBS = {}  # id -> job dict (persisted to jobs.json)
 JOBS_FILE = os.path.join(CONFIG["data_dir"], "jobs.json")
+_SAVE_LOCK = threading.Lock()
 
 DEMO_WORDS = ["watch", "clipblitz", "turn", "this", "test", "video", "into", "vertical",
               "clips", "with", "animated", "captions", "in", "every", "style"]
@@ -36,14 +38,15 @@ def _load_jobs():
 
 
 def save():
-    try:
-        os.makedirs(CONFIG["data_dir"], exist_ok=True)
-        tmp = JOBS_FILE + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(list(JOBS.values())[-40:], f)  # keep the last 40 jobs
-        os.replace(tmp, JOBS_FILE)
-    except OSError:
-        pass
+    with _SAVE_LOCK:
+        try:
+            os.makedirs(CONFIG["data_dir"], exist_ok=True)
+            tmp = JOBS_FILE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(list(JOBS.values())[-40:], f)  # keep the last 40 jobs
+            os.replace(tmp, JOBS_FILE)
+        except OSError:
+            pass
 
 
 _load_jobs()
@@ -207,14 +210,36 @@ def process(job_id, src_path):
             m["meta"] = meta.get(i, {})
 
         total = max(len(moments), 1)
-        for i, m in enumerate(moments):
-            _set(job_, stage=f"rendering clip {i + 1}/{total} ({job_['style']} captions, 9:16)",
-                 progress=64 + int(30 * i / total))
-            base = f"{job_id}_{i + 1}"
-            clip = _render_clip(job_, src_path, m, base, clips_dir)
-            clip["rank"] = i + 1
-            job_["clips"].append(clip)
-            save()
+        try:
+            workers = int(os.environ.get("CB_RENDER_WORKERS", "3") or 3)
+        except ValueError:
+            workers = 3
+        workers = max(1, min(workers, total))
+        if workers == 1:
+            for i, m in enumerate(moments):
+                _set(job_, stage=f"rendering clip {i + 1}/{total} ({job_['style']} captions, 9:16)",
+                     progress=64 + int(30 * i / total))
+                base = f"{job_id}_{i + 1}"
+                clip = _render_clip(job_, src_path, m, base, clips_dir)
+                clip["rank"] = i + 1
+                job_["clips"].append(clip)
+                save()
+        else:
+            _set(job_, stage=f"rendering {total} clips in parallel ({workers} workers, {job_['style']} captions, 9:16)",
+                 progress=66)
+
+            def _do_render(idx_moment):
+                i, m = idx_moment
+                base = f"{job_id}_{i + 1}"
+                clip = _render_clip(job_, src_path, m, base, clips_dir)
+                clip["rank"] = i + 1
+                return i, clip
+
+            with ThreadPoolExecutor(max_workers=workers) as rex:
+                rendered = list(rex.map(_do_render, enumerate(moments)))
+            rendered.sort(key=lambda pair: pair[0])
+            job_["clips"].extend(clip for _, clip in rendered)
+            _set(job_, progress=94)
 
         _set(job_, status="done", stage=f"top {len(job_['clips'])} clips ready", progress=96)
 

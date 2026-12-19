@@ -687,7 +687,10 @@ def process(job_id, src_path):
                 variants.append((mi, m, "argon", m["start"], m["end"]))
 
         total = max(len(variants), 1)
-        workers = int(os.environ.get("CB_RENDER_WORKERS", "2") or 2)
+        try:
+            workers = int(os.environ.get("CB_RENDER_WORKERS", "3") or 3)
+        except ValueError:
+            workers = 3
         workers = max(1, min(workers, total))
         if workers == 1:
             for i, (mi, m, veng, v0, v1) in enumerate(variants):

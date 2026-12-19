@@ -92,7 +92,11 @@ def detect_video_encoder(refresh=False):
             return _ENCODER_CACHE
         avail = _available_encoders()
         chosen = "libx264"
-        for cand in ("h264_nvenc", "h264_qsv", "h264_videotoolbox", "h264_mf"):
+        allow_mf = (os.environ.get("CB_ALLOW_MF") or "").strip().lower() in ("1", "true", "yes", "on")
+        cands = ("h264_nvenc", "h264_qsv", "h264_videotoolbox")
+        if allow_mf:
+            cands = cands + ("h264_mf",)
+        for cand in cands:
             if cand in avail and _probe_encoder(cand):
                 chosen = cand
                 break

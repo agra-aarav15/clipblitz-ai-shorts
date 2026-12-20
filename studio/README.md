@@ -32,7 +32,7 @@ Windows: double-click **`START.bat`** (installs Python silently if the machine h
 macOS / Linux / Termux: `bash start.sh`. Full guide: **[SETUP.md](SETUP.md)**.
 
 ```
-ClipBlitz Studio v5.7.0 (engine: ARGON) → http://localhost:4300
+ClipBlitz Studio v5.7.3 (engine: ARGON) → http://localhost:4300
   your phone (same Wi-Fi)  http://192.168.31.103:4300
 ```
 
@@ -41,22 +41,21 @@ fonts are served locally, and your API keys live only in this machine's `.env`.
 
 ### The standalone app (Electron)
 
-The current release also ships a **single-window desktop app** for Windows, macOS and
-Linux. It contains the engine, ffmpeg, ffprobe, yt-dlp and the studio; it opens its own
-window, not a terminal and not a browser tab. Download from
-[Releases](https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.0):
+The current release also ships a **single-window desktop app** for Windows. It contains the
+engine, ffmpeg, ffprobe, yt-dlp and the studio; it opens its own window, not a terminal and
+not a browser tab. Download from
+[Releases](https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.3):
 
 | OS | File |
 |---|---|
-| Windows x64 | `ClipBlitzStudio-5.7.0-win-x64-setup.exe` (or the portable `-win-x64.zip`) |
-| macOS arm64 / x64 | `ClipBlitzStudio-5.7.0-mac-arm64.dmg`, `ClipBlitzStudio-5.7.0-mac-x64.dmg` |
-| Linux x64 | `ClipBlitzStudio-5.7.0-linux-x86_64.AppImage`, `ClipBlitzStudio-5.7.0-linux-amd64.deb` |
+| Windows x64 | `ClipBlitzStudio-5.7.3-setup.exe` (or the portable `-windows.zip`) |
 
-Data lives in the OS app-data folder (`%APPDATA%\ClipBlitz Studio`,
-`~/Library/Application Support/ClipBlitz Studio`, `~/.config/ClipBlitz Studio`). The
-builds are unsigned: Windows SmartScreen may warn once, macOS needs right-click → Open,
-and Linux AppImages need `chmod +x`. See **`electron/README.md`** for the build, the
-signing variables, and the self-test. The three-video evidence is in
+The macOS and Linux builds are produced by `electron.yml` but are not attached to the
+v5.7.3 release yet; earlier cross-platform builds are still on Releases.
+
+Data lives in the OS app-data folder (`%APPDATA%\ClipBlitz Studio` on Windows). The builds
+are unsigned, so Windows SmartScreen may warn once. See **`electron/README.md`** for the
+build, the signing variables, and the self-test. The three-video evidence is in
 **`VERIFICATION-v5.6.1.md`**.
 
 

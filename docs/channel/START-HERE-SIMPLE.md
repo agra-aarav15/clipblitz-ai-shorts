@@ -75,9 +75,9 @@ It learns from who watches. You can only set the language, country and category.
 
 Download:
 
-`https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.0`
+`https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.3`
 
-File: `ClipBlitzStudio-5.7.0-win-x64-setup.exe`
+File: `ClipBlitzStudio-5.7.3-setup.exe`
 
 Windows may warn because it is not signed: **More info → Run anyway**.
 

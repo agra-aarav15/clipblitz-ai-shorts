@@ -183,13 +183,13 @@ fill if you are using someone else's stream.
 
 ---
 
-## 4. Install and connect ClipBlitz v5.7.0 **[YOU]**
+## 4. Install and connect ClipBlitz v5.7.3 **[YOU]**
 
 Download the Windows x64 setup from:
 
-`https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.0`
+`https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.3`
 
-File: `ClipBlitzStudio-5.7.0-win-x64-setup.exe`
+File: `ClipBlitzStudio-5.7.3-setup.exe`
 
 - It is unsigned, so SmartScreen may warn once: **More info → Run anyway**. Only do
   this for the file from that release page.

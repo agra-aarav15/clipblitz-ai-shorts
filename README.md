@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.0"><b>Download v5.7.0 Release</b></a> ·
+  <a href="https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.3"><b>Download v5.7.3 Release</b></a> ·
   <a href="studio/SETUP.md"><b>Setup &amp; Phone Guide</b></a> ·
   <a href="BEGINNER-GUIDE.md"><b>Absolute Beginner Guide</b></a> ·
   <a href="SETUP-YOUTUBE.md"><b>YouTube Auto-Post</b></a> ·
@@ -82,15 +82,17 @@ podium.
 
 ## The desktop app (Electron)
 
-`v5.7.0` is the current **standalone desktop** release:
+`v5.7.3` is the current **standalone desktop** release:
 
 | OS | Download | Under the hood |
 |---|---|---|
-| Windows x64 | `ClipBlitzStudio-5.7.0-win-x64-setup.exe` | Electron + bundled Python backend |
-| macOS arm64 | `ClipBlitzStudio-5.7.0-mac-arm64.dmg` | universal layout, native arm64 backend |
-| macOS x64 | `ClipBlitzStudio-5.7.0-mac-x64.dmg` | Intel build |
-| Linux x64 | `ClipBlitzStudio-5.7.0-linux-x86_64.AppImage` | AppImage + `.deb` |
-| Windows portable | `ClipBlitzStudio-5.7.0-win-x64.zip` | unzip and run `ClipBlitzStudio.exe` |
+| Windows x64 | `ClipBlitzStudio-5.7.3-setup.exe` | Electron + bundled Python backend |
+| Windows portable | `ClipBlitzStudio-5.7.3-windows.zip` | unzip and run `ClipBlitzStudio.exe` |
+| Windows APK | `ClipBlitzStudio.apk` | the phone companion shell |
+
+The macOS and Linux builds are produced by `electron.yml` but are not attached to the
+v5.7.3 release yet; earlier cross-platform builds are still on
+[Releases](https://github.com/agra-aarav15/clipblitz-ai-shorts/releases).
 
 One double-click. No terminal, no browser tab, no Python install, no `pip`, no
 `npm`, no WebView2 prerequisite. The app starts its own backend on a loopback port,
@@ -120,6 +122,14 @@ they break the product or the people using it.
 If you need a stopgap while you wait for a key or verification: run the **measured**
 path, label the result unverified, and do not publish it as a verified highlight. The
 app already does that. Do not build a fake API around a consumer chat.
+
+## What's new in v5.7.3
+
+Live clips got a facecam layout, captions with attribution, and multi-stream quota. Audio is
+now synced to video, captions are repaired, and quality and upload-limit reporting is clearer.
+YouTube OAuth is reliable again: the result page is HTML, the auth request carries
+channel-read scope, `unauthorized_client` asks for re-consent, the UI shows the redirect URI,
+and an upload-only token counts as ready. Full notes: [docs/RELEASE-NOTES-v5.7.3.md](docs/RELEASE-NOTES-v5.7.3.md).
 
 ## What's new in v5.7.0 — the Live Chat Radar
 
@@ -448,7 +458,7 @@ serves the identical MCP server on stdio, and `ClipBlitzStudio.exe --tools` prin
 ## Quickstart
 
 ### Option A: Windows desktop app (recommended)
-1. Download **`ClipBlitzStudio-5.7.0-win-x64-setup.exe`** from [Releases](https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.0).
+1. Download **`ClipBlitzStudio-5.7.3-setup.exe`** from [Releases](https://github.com/agra-aarav15/clipblitz-ai-shorts/releases/tag/v5.7.3).
 2. Run it. It installs for the current user, bundles the engine, ffmpeg, ffprobe,
    yt-dlp, the web studio and the agent plugin, and creates Start Menu + optional
    desktop shortcuts.
@@ -457,9 +467,9 @@ serves the identical MCP server on stdio, and `ClipBlitzStudio.exe --tools` prin
 4. Uninstall from Windows Settings → Apps at any time. Your clips and jobs stay in
    `%APPDATA%\ClipBlitz Studio`.
 
-Prefer a portable folder? Download **`ClipBlitzStudio-5.7.0-win-x64.zip`**, unzip it,
-and run `ClipBlitzStudio.exe`. The classic Python/WebView2 build is still in the same
-release as `ClipBlitzStudio-5.7.0-setup.exe` and `ClipBlitzStudio-5.7.0-windows.zip`.
+Prefer a portable folder? Download **`ClipBlitzStudio-5.7.3-windows.zip`**, unzip it,
+and run `ClipBlitzStudio.exe`. `ClipBlitzStudio.apk`, the phone companion shell, is on the
+same release.
 
 ### Option B: Clone from source
 ```bash

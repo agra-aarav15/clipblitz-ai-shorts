@@ -114,8 +114,10 @@ def loudness_profile(wav, bucket=0.5):
 
 
 def _srt_time(t):
-    ms = int(round((t - math.floor(t)) * 1000))
-    s = int(t)
+    # Round the whole timestamp once, then split. Rounding only the fractional
+    # part yields ms=1000 at e.g. 1.9996 (bad SRT) instead of rolling to 00:00:02.
+    total_ms = int(round(max(0.0, t) * 1000))
+    s, ms = divmod(total_ms, 1000)
     return f"{s // 3600:02}:{(s % 3600) // 60:02}:{s % 60:02},{ms:03}"
 
 

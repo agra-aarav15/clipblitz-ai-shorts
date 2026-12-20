@@ -97,7 +97,7 @@ def _style_line(p, size_scale, position):
         border_style = 1
     secondary = p.get("secondary", p["primary"])
     return (f"Style: Cap,{p['font']},{size},{_c(p['primary'])},{_c(secondary)},{_c(p['outline'])},"
-            f"&H80000000,{p['bold']},0,0,0,100,100,0,0,1,{outline},{0 if p.get('box') else 1},"
+            f"&H80000000,{p['bold']},0,0,0,100,100,0,0,{border_style},{outline},{0 if p.get('box') else 1},"
             f"{alignment},{60},{60},{margin_v},1")
 
 

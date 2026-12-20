@@ -17,7 +17,7 @@ B2 Pro X, APEX and Both modes are retired from the product; old jobs still load.
    address, and the studio is live.
 
 ```
-ClipBlitz Studio v5.7.0 (engine: ARGON) → http://localhost:4300
+ClipBlitz Studio v5.7.3 (engine: ARGON) → http://localhost:4300
   your phone (same Wi-Fi)  http://192.168.31.103:4300
 ```
 
@@ -68,7 +68,7 @@ The whole app is pure Python plus ffmpeg, so the phone itself can be the host:
 
 ```
 pkg install python ffmpeg
-cd clipblitz-studio && bash start.sh
+cd studio && bash start.sh
 ```
 
 Then open `http://localhost:4300` on the phone. Rendering happens on the phone's own silicon,

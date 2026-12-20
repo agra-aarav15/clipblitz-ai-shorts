@@ -45,7 +45,7 @@ if not defined PY (
 
 :run
 echo.
-echo   ClipBlitz Studio - engines: ProX v5 / B2 Pro X / Both
+echo   ClipBlitz Studio - engine: ARGON
 echo   The address for your phone prints below once the server is up.
 echo.
 %PY% run.py

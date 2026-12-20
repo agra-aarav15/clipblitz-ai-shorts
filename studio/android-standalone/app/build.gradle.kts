@@ -12,7 +12,9 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 1
-        versionName = "4.0.0"
+        // Same single source of truth as the desktop app: clipblitz/config.py APP_VERSION.
+        // CI stamps this from APP_VERSION before the build, so a release cannot ship half-bumped.
+        versionName = "5.7.3"
 
         // Python 3.12 and newer ships 64-bit only, so arm64-v8a for real phones and
         // x86_64 so an emulator can run the same build.

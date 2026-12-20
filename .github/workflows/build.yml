@@ -271,6 +271,12 @@ jobs:
           JAR="$ANDROID_HOME/platforms/android-35/android.jar"
           mkdir -p build/gen build/classes build/dex
 
+          # The manifest is a committed default; the release version is APP_VERSION, so
+          # stamp it here rather than letting a stale literal ship inside the APK.
+          sed -i "s/^\( *android:versionName=\)\"[^\"]*\"/\1\"$VERSION\"/" \
+            studio/android/AndroidManifest.xml
+          grep -q "android:versionName=\"$VERSION\"" studio/android/AndroidManifest.xml
+
           # resources (the launcher icon) + binary manifest
           "$BT/aapt2" compile --dir studio/android/res -o build/res.zip
           "$BT/aapt2" link -o build/base.apk -I "$JAR" \
@@ -329,6 +335,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Same single source of truth: APP_VERSION stamps the Gradle versionName so an
+      # experimental build still reports the product's real version.
+      - name: Resolve the version from the code
+        run: |
+          V=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' studio/clipblitz/config.py | head -1)
+          if [ -z "$V" ]; then echo "could not read APP_VERSION from studio/clipblitz/config.py"; exit 1; fi
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "release version: $V"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -347,7 +362,10 @@ jobs:
 
       - name: Stage the engine into the app
         working-directory: studio/android-standalone
-        run: python sync-python.py
+        run: |
+          sed -i "s/^\( *versionName =\) \"[^\"]*\"/\1 \"$VERSION\"/" app/build.gradle.kts
+          grep -q "versionName = \"$VERSION\"" app/build.gradle.kts
+          python sync-python.py
 
       - name: Smoke-test the staged engine through the Android bootstrap
         working-directory: studio/android-standalone

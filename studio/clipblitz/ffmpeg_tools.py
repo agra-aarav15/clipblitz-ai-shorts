@@ -10,7 +10,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from .config import ffmpeg, ffprobe
-from . import cinema
+from . import cinema, motion
 
 _PROBE_LOCK = threading.Lock()
 _PROBE_CACHE = {}
@@ -365,8 +365,8 @@ def loudness_profile(wav, bucket=0.5):
 
 
 def _srt_time(t):
-    ms = int(round((t - math.floor(t)) * 1000))
-    s = int(t)
+    total_ms = max(0, int(round(float(t) * 1000)))
+    s, ms = divmod(total_ms, 1000)
     return f"{s // 3600:02}:{(s % 3600) // 60:02}:{s % 60:02},{ms:03}"
 
 
@@ -408,69 +408,36 @@ def _video_stream_index(src):
         return 0
 
 
-def _focus_x_expr(path, active=None):
-    """Build a per-frame crop-x expression from [(t, centre_fraction), ...].
+def _focus_x_expr(path, active=None, shot_cuts=None):
+    """Build a gimbal-eased per-frame crop-x expression from [(t, centre_fraction), ...].
 
-    The expression is piecewise linear and clamped to the source. When ``active`` is
-    the detected picture rectangle (left, top, right, bottom as fractions), the crop
-    is also clamped inside it so a pillarboxed source never contributes black bars.
-    Commas inside the expression are escaped because ffmpeg's filter parser uses
-    commas as separators.
+    Uses deadzone hysteresis, smoothstep ease-in-out between true pans, and snaps
+    cleanly on real shot cuts instead of sliding across a camera change.
     """
-    if not path:
-        return None
-    lo, hi = (0.0, 1.0)
-    if active:
-        lo, hi = max(0.0, min(1.0, float(active[0]))), min(1.0, float(active[2]))
-
-    def x(frac):
-        desired = f"iw*{float(frac):.4f}-ih*9/32"
-        if active and hi > lo:
-            left, right = f"iw*{lo:.4f}", f"iw*{hi:.4f}-ih*9/16"
-            inside = (f"if(gt({left}\\,{right})\\,"
-                      f"max(0\\,min(iw-ih*9/16\\,iw*{(lo + hi) / 2:.4f}-ih*9/32))\\,"
-                      f"max({left}\\,min({right}\\,{desired})))")
-            return inside
-        return f"max(0\\,min(iw-ih*9/16\\,{desired}))"
-
-    fracs = [float(f) for _, f in path]
-    if max(fracs) - min(fracs) <= 0.015:
-        avg = sum(fracs) / len(fracs)
-        return x(avg)
-
-    # Coalesce consecutive points whose x hardly moved so ffmpeg's per-frame
-    # expression tree stays small and fast to evaluate.
-    compact = [path[0]]
-    for pt in path[1:-1]:
-        if abs(float(pt[1]) - float(compact[-1][1])) > 0.008:
-            compact.append(pt)
-    if len(path) > 1:
-        compact.append(path[-1])
-
-    expr = x(compact[-1][1])
-    for (t0, f0), (t1, f1) in reversed(list(zip(compact, compact[1:]))):
-        if t1 <= t0:
-            continue
-        seg = (f"({x(f0)}+({x(f1)}-{x(f0)})*"
-               f"(t-{float(t0):.3f})/{float(t1 - t0):.3f})")
-        expr = f"if(lt(t\\,{float(t1):.3f})\\,{seg}\\,{expr})"
-    return expr
+    return motion.ease_focus_x_expr(path, active=active, shot_cuts=shot_cuts)
 
 
 def _filtergraph(framing, sub_name, dur=0.0, grade_film=False, grain=False, ratio="9:16",
                  crop_x=None, vignette=True, auto_zoom=False, focus_path=None,
-                 vsrc="0:v", active=None):
-    """Vertical reframing filter chains. 'focus' is a full-height 9:16 crop that
-    follows the subject; 'blur' fits the whole frame on a blurred background; crop
-    variants cut to 9:16 with a fixed focus. Every chain ends with a short fade.
+                 vsrc="0:v", active=None, beat_times=None, shot_cuts=None,
+                 focus_y=0.40, motion_preset=None, progress_bar=False):
+    """Vertical reframing filter chains with beat-aware motion & Reels Factory polish.
 
-    ``active`` is the measured picture rectangle inside a pillarboxed/letterboxed
-    source. Crops are clamped inside it; the current shot's subject is never
-    replaced by the source's black bar."""
+    'focus' is a full-height 9:16 crop that follows the subject; 'blur' fits the
+    whole frame on a fast blurred background; crop variants cut to 9:16 with a
+    fixed focus. When motion_preset is set (or auto_zoom=True), applies crisp
+    beat-aware punch-ins with anticipation & follow-through plus subtle 2-frame
+    exposure accents on cuts/beats, and opens immediately on frame 0 (no sleepy
+    black fade-in killing the hook).
+    """
     lo, hi = (0.0, 1.0)
+    top_f, bot_f = (0.0, 1.0)
     if active:
         lo, hi = max(0.0, min(1.0, float(active[0]))), min(1.0, float(active[2]))
+        top_f, bot_f = max(0.0, min(1.0, float(active[1]))), min(1.0, float(active[3]))
     safe_frac = max(0.01, hi - lo)
+    safe_v = max(0.01, bot_f - top_f)
+    has_vbar = bool(active and (top_f >= 0.015 or bot_f <= 0.985))
 
     def fixed_x(value):
         value = max(0, int(value))
@@ -480,51 +447,93 @@ def _filtergraph(framing, sub_name, dur=0.0, grade_film=False, grain=False, rati
         return (f"if(gt({left}\\,{right})\\,"
                 f"max(0\\,min(iw-ow\\,iw*{(lo + hi) / 2:.4f}-ow/2))\\,"
                 f"max({left}\\,min({right}\\,{value})))")
-    fv_in = "fade=t=in:st=0:d=0.18"
-    # The tail pad is where the picture should breathe; a 0.12s fade is enough to
-    # avoid a hard pop without turning the last beat black.
+
+    eff_preset = motion_preset or ("dynamic" if auto_zoom else "off")
+    has_motion = eff_preset != "off" and dur >= 1.5
+    plan = (motion.motion_plan(dur, beats=beat_times, shot_cuts=shot_cuts,
+                               preset=eff_preset, focus_y=focus_y)
+            if has_motion else None)
+
+    # Instant frame-0 hook when motion choreography is active; short soft fade otherwise.
+    fv_in = "" if has_motion else "fade=t=in:st=0:d=0.14,"
     fv_out = f"fade=t=out:st={max(0.0, dur - 0.12):.2f}:d=0.12"
     sub = f",subtitles={sub_name}" if sub_name else ""
-    grade = (f",{cinema.cinematic_filters(grain=grain, vignette=vignette)}"
-             if grade_film else "")
+    if grade_film:
+        flashes = plan["flashes"] if plan else None
+        f_amp = plan["flash_amp"] if plan else 0.0
+        grade = "," + motion.grade_filter(
+            preset="crisp", vignette=vignette, grain=grain,
+            cut_flashes=flashes, flash_amp=f_amp)
+    else:
+        grade = ""
+
     W, H = cinema.ratio_size(ratio)
-    zoom = (f",zoompan=z='min(zoom+0.0004,1.05)':x='iw/2-(iw/zoom/2)':"
-            f"y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps=30" if auto_zoom else "")
-    active_w = f"min(iw*{safe_frac:.4f}\\,ih*9/16)" if active else "min(iw\\,ih*9/16)"
+    if plan and plan["punches"] or (plan and len(plan["keyframes"]) >= 2 and eff_preset != "off"):
+        z_expr = motion.zoom_expr(plan, time_var="on/30")
+        fy = plan["focus_y"]
+        zoom = (f",zoompan=z='{z_expr}':"
+                f"x='max(0\\,min(iw-iw/zoom\\,iw/2-iw/zoom/2))':"
+                f"y='max(0\\,min(ih-ih/zoom\\,ih*{fy:.4f}-ih/zoom/2))':"
+                f"d=1:s={W}x{H}:fps=30")
+    else:
+        zoom = ""
+
+    # Optional sleek 5px top retention progress bar (near-zero CPU via overlay).
+    use_bar = bool(progress_bar and dur >= 1.5)
+    bar_h = 6
+    if has_vbar:
+        crop_h_expr = f"ih*{safe_v:.4f}"
+        crop_y_expr = f"ih*{top_f:.4f}"
+        active_w = f"min(iw*{safe_frac:.4f}\\,ih*{safe_v:.4f}*9/16)"
+    else:
+        crop_h_expr = "min(ih\\,iw*16/9)"
+        crop_y_expr = "(ih-oh)/2"
+        active_w = f"min(iw*{safe_frac:.4f}\\,ih*9/16)" if active else "min(iw\\,ih*9/16)"
+
+    def _finish_simple(base_vf):
+        tail = f"scale={W}:{H}:flags=bicubic{zoom},{fv_in}{fv_out}{grade}{sub}"
+        if not use_bar:
+            return None, f"{base_vf},{tail}"
+        chain = (
+            f"[{vsrc}]setpts=PTS-STARTPTS,{base_vf},{tail}[cb_main];"
+            f"color=c=#B6FF3C@0.90:s={W}x{bar_h}:d={max(0.5, dur):.2f}:r=30[cb_bar];"
+            f"[cb_main][cb_bar]overlay=x='-w+w*min(1\\,t/{max(0.1, dur):.3f})':y=0:shortest=1[v]"
+        )
+        return chain, None
+
     if framing == "crop-left":
         x = f"iw*{lo:.4f}" if active else "0"
-        return None, (f"fps=30,crop=w={active_w}:h=min(ih\\,iw*16/9):x={x}:y=(ih-oh)/2,"
-                      f"scale={W}:{H}{zoom},{fv_in},{fv_out}{grade}{sub}")
+        return _finish_simple(f"fps=30,crop=w={active_w}:h={crop_h_expr}:x={x}:y={crop_y_expr}")
     if framing == "crop-right":
         x = f"iw*{hi:.4f}-ow" if active else "iw-ow"
-        return None, (f"fps=30,crop=w={active_w}:h=min(ih\\,iw*16/9):x={x}:y=(ih-oh)/2,"
-                      f"scale={W}:{H}{zoom},{fv_in},{fv_out}{grade}{sub}")
+        return _finish_simple(f"fps=30,crop=w={active_w}:h={crop_h_expr}:x={x}:y={crop_y_expr}")
     if framing in ("crop", "auto"):
         if framing == "auto" and focus_path:
-            x = _focus_x_expr(focus_path, active)
+            x = _focus_x_expr(focus_path, active, shot_cuts=shot_cuts)
         else:
             x = ("(iw-ow)/2" if crop_x is None else fixed_x(crop_x))
             if active and crop_x is None:
                 x = f"iw*{(lo + hi) / 2:.4f}-ow/2"
-        return None, (f"fps=30,crop=w={active_w}:h=min(ih\\,iw*16/9):x={x}:y=(ih-oh)/2,"
-                      f"scale={W}:{H}{zoom},{fv_in},{fv_out}{grade}{sub}")
+        return _finish_simple(f"fps=30,crop=w={active_w}:h={crop_h_expr}:x={x}:y={crop_y_expr}")
     if framing == "focus":
-        x = _focus_x_expr(focus_path, active) or (
+        x = _focus_x_expr(focus_path, active, shot_cuts=shot_cuts) or (
             f"iw*{(lo + hi) / 2:.4f}-ow/2" if active else "(iw-ow)/2")
         # min() keeps a portrait source from asking for a crop wider than the frame.
-        return None, (f"fps=30,crop=w={active_w}:h=min(ih\\,iw*16/9):"
-                      f"x={x}:y=(ih-oh)/2,scale={W}:{H}{zoom},"
-                      f"{fv_in},{fv_out}{grade}{sub}")
-    # blur-pad: full frame visible, background = a low-resolution blurred copy.
-    # Blurring at 1/4 size and scaling back is visually identical here and several
-    # times cheaper than boxblur=20:5 on the full 1080x1920 canvas.
+        return _finish_simple(f"fps=30,crop=w={active_w}:h={crop_h_expr}:x={x}:y={crop_y_expr}")
+
+    # blur-pad: full frame visible, background = fast 1/4-res blurred copy.
     bw, bh = max(2, (W // 4) // 2 * 2), max(2, (H // 4) // 2 * 2)
-    chain = (f"[{vsrc}]setpts=PTS-STARTPTS,fps=30,split=2[bg][fg];"
-             f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,"
-             f"crop={W}:{H},scale={bw}:{bh},boxblur=6:2,scale={W}:{H}:flags=bilinear[bgb];"
-             "[fg]scale=%d:-2[fgs];" % W +
-             f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p{zoom},{fv_in},{fv_out}{grade}{sub}[v]")
-    return chain, None
+    fg_chain = (f"[{vsrc}]setpts=PTS-STARTPTS,fps=30,split=2[bg][fg];"
+                f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,"
+                f"crop={W}:{H},scale={bw}:{bh},boxblur=6:2,scale={W}:{H}:flags=bilinear,"
+                f"eq=brightness=-0.18:saturation=0.78[bgb];"
+                f"[fg]scale={W}:-2:flags=bicubic[fgs];"
+                f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2,format=yuv420p{zoom},{fv_in}{fv_out}{grade}{sub}")
+    if use_bar:
+        return (fg_chain + "[cb_main];"
+                f"color=c=#B6FF3C@0.90:s={W}x{bar_h}:d={max(0.5, dur):.2f}:r=30[cb_bar];"
+                f"[cb_main][cb_bar]overlay=x='-w+w*min(1\\,t/{max(0.1, dur):.3f})':y=0:shortest=1[v]"), None
+    return fg_chain + "[v]", None
 
 
 def _facecam_graph(sub_name, dur, face_box, W, H, grade_film=False,
@@ -591,9 +600,10 @@ def _facecam_graph(sub_name, dur, face_box, W, H, grade_film=False,
     return chain
 
 
-def _audio_fade(dur, lead=0.0):
-    """Audio fade in/out. The old audio-lead path is disabled because it delayed
-    audio without delaying picture; this function now only fades."""
+def _audio_fade(dur, lead=0.0, polish=False):
+    """Audio fade in/out, or full broadcast -14 LUFS short-form polish chain."""
+    if polish:
+        return motion.audio_polish_filter(dur, punch=True)
     return (f"afade=t=in:st=0:d=0.15,"
             f"afade=t=out:st={max(0.0, dur - 0.18):.2f}:d=0.18")
 
@@ -668,11 +678,14 @@ def av_start_offset(src):
 
 def _can_stream_copy(src, framing, sub_name, grade, grain, vignette, auto_zoom,
                      ratio, focus_path, active, facecam_box, v_start, a_start,
-                     stream_copy=None):
+                     stream_copy=None, motion_preset=None, audio_polish=False,
+                     progress_bar=False):
     """True when a plain trim can safely use -c copy without re-encoding."""
     if stream_copy is False:
         return False
-    if sub_name or grade or grain or auto_zoom or facecam_box or focus_path or active:
+    if (sub_name or grade or grain or auto_zoom or facecam_box or focus_path
+            or active or (motion_preset and motion_preset != "off")
+            or audio_polish or progress_bar):
         return False
     plain_framing = framing in ("copy", "none", "passthrough", None)
     if stream_copy is True:
@@ -720,9 +733,12 @@ def _build_encode_cmd(base, vsrc, complex_fg, simple_vf, video_trim_at, af, out,
 def cut_clip(src, start, end, out, sub_name=None, cwd=None, framing="focus",
              grade=True, grain=False, ratio="9:16", audio_lead=0.0, crop_x=None,
              vignette=True, auto_zoom=False, focus_path=None, active=None,
-             facecam_box=None, stream_copy=None):
+             facecam_box=None, stream_copy=None, beat_times=None, shot_cuts=None,
+             focus_y=0.40, motion_preset=None, audio_polish=False,
+             progress_bar=False):
     """Cut [start,end], reframe vertical (default: focus crop that follows the
-    subject), burn subtitles (.ass) if given, polish edges with audio+video fades.
+    subject), apply beat-aware motion effects/transitions, burn subtitles (.ass)
+    if given, and finish edges with audio polish or fades.
     Uses a stream-copy trim path when no transforms/captions are needed, and
     hardware video encoding (NVENC/QSV/VideoToolbox/MF) when available."""
     duration = round(end - start, 2)
@@ -736,7 +752,8 @@ def cut_clip(src, start, end, out, sub_name=None, cwd=None, framing="focus",
 
     if _can_stream_copy(src, framing, sub_name, grade, grain, vignette, auto_zoom,
                          ratio, focus_path, active, facecam_box, v_start, a_start,
-                         stream_copy=stream_copy):
+                         stream_copy=stream_copy, motion_preset=motion_preset,
+                         audio_polish=audio_polish, progress_bar=progress_bar):
         copy_args = [ffmpeg(), "-y", "-ss", f"{max(0.0, start):.2f}", "-i", src,
                      "-t", f"{duration:.2f}", "-map", vsrc, "-map", "0:a?",
                      "-c", "copy", "-avoid_negative_ts", "make_zero",
@@ -758,16 +775,21 @@ def cut_clip(src, start, end, out, sub_name=None, cwd=None, framing="focus",
                                             "[0:v]trim=start=%.3f,setpts=PTS-STARTPTS" % video_trim_at, 1)
         simple_vf = None
     else:
-        complex_fg, simple_vf = _filtergraph(framing, sub_name, duration,
-                                             grade_film=grade, grain=grain, ratio=ratio,
-                                             crop_x=crop_x, vignette=vignette,
-                                             auto_zoom=auto_zoom, focus_path=focus_path,
-                                             vsrc=vsrc, active=active)
+        complex_fg, simple_vf = _filtergraph(
+            framing, sub_name, duration,
+            grade_film=grade, grain=grain, ratio=ratio,
+            crop_x=crop_x, vignette=vignette,
+            auto_zoom=auto_zoom, focus_path=focus_path,
+            vsrc=vsrc, active=active,
+            beat_times=beat_times, shot_cuts=shot_cuts,
+            focus_y=focus_y, motion_preset=motion_preset,
+            progress_bar=progress_bar,
+        )
     lead = 0.0
     atrim = ("atrim=start=%.3f," % audio_trim_at) if audio_trim_at > 0.001 else ""
-    af = ["-af", atrim + "asetpts=PTS-STARTPTS," + _audio_fade(duration)]
+    af = ["-af", atrim + "asetpts=PTS-STARTPTS," + _audio_fade(duration, polish=audio_polish)]
     if lead > 0.01:
-        af = ["-af", f"asetpts=PTS-STARTPTS,adelay={int(lead * 1000)}|{int(lead * 1000)}," + _audio_fade(duration + lead)]
+        af = ["-af", f"asetpts=PTS-STARTPTS,adelay={int(lead * 1000)}|{int(lead * 1000)}," + _audio_fade(duration + lead, polish=audio_polish)]
     base = [ffmpeg(), "-y", "-ss", f"{max(0.0, start - lead):.2f}", "-i", src,
             "-t", f"{(duration + lead):.2f}"]
     enc = detect_video_encoder()
@@ -791,12 +813,16 @@ def cut_clip(src, start, end, out, sub_name=None, cwd=None, framing="focus",
                                              grade_film=grade, grain=grain, vignette=vignette)
                 simple_vf2 = None
             else:
-                complex_fg2, simple_vf2 = _filtergraph(framing, None, duration,
-                                                       grade_film=grade, grain=grain, ratio=ratio,
-                                                       crop_x=crop_x, vignette=vignette,
-                                                       auto_zoom=auto_zoom,
-                                                       focus_path=focus_path, vsrc=vsrc,
-                                                       active=active)
+                complex_fg2, simple_vf2 = _filtergraph(
+                    framing, None, duration,
+                    grade_film=grade, grain=grain, ratio=ratio,
+                    crop_x=crop_x, vignette=vignette,
+                    auto_zoom=auto_zoom, focus_path=focus_path,
+                    vsrc=vsrc, active=active,
+                    beat_times=beat_times, shot_cuts=shot_cuts,
+                    focus_y=focus_y, motion_preset=motion_preset,
+                    progress_bar=progress_bar,
+                )
             args2 = _build_encode_cmd(base, vsrc, complex_fg2, simple_vf2, video_trim_at, af, out, "libx264")
             run(args2, cwd=cwd, timeout=timeout)
             return out + " (captions skipped: libass burn failed)"

@@ -15,7 +15,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 from . import (apex, argon, captions, cinema, ffmpeg_tools, hardware, ingest, learning,
-               rights, social, stt, virality)
+               motion as motion_fx, rights, social, stt, virality)
 
 _SAVE_LOCK = threading.Lock()
 
@@ -450,11 +450,21 @@ def _render_clip(job, src_path, m, base, clips_dir, engine=None):
         step = span / len(DEMO_WORDS)
         words = [{"word": w, "start": m["start"] + i * step, "end": m["start"] + (i + 1) * step}
                  for i, w in enumerate(DEMO_WORDS)]
+    # Clip-relative beats and internal shot cuts drive both kinetic captions and
+    # beat-aware punch-in motion effects without extra ffmpeg passes when cached.
+    m0, m1 = float(m["start"]), float(m["end"])
+    scene_list = job.get("scene_times") or []
+    shot_cuts = [round(float(t) - m0, 3) for t in scene_list
+                 if m0 + 0.4 < float(t) < m1 - 0.4]
+    energy_pts = job.get("energy_series") or []
+    beat_times = (motion_fx.beat_marks_from_energy(energy_pts, start=m0, end=m1)
+                  if energy_pts else [])
     ass_name = None
     if words:
         ass_path = os.path.join(clips_dir, base + ".ass")
         captions.build_ass(words, (m["start"], m["end"]),
-                           job["style"], job["size_scale"], position, ass_path)
+                           job["style"], job["size_scale"], position, ass_path,
+                           beat_times=beat_times)
         ass_name = base + ".ass"  # relative → ffmpeg runs with cwd=clips_dir (path-safe)
     # The transformative-edit layers this render actually applied. Every entry is a real
     # step taken by this render - captions burned into the pixels, a vertical reframe,
@@ -462,7 +472,7 @@ def _render_clip(job, src_path, m, base, clips_dir, engine=None):
     # the law. (Whether a use is fair is the owner's call, made on the rights gate.)
     layers = []
     if ass_name:
-        layers.append("captions burned into the picture")
+        layers.append("kinetic active-word captions")
     framing = job.get("framing", "focus")
     active = job.get("active_area")
     layers.append("vertical reframing")
@@ -473,22 +483,36 @@ def _render_clip(job, src_path, m, base, clips_dir, engine=None):
     else:
         layers.append("fixed crop")
     if fields["cinematic_grade"]:
-        layers.append("film grade (S-curve + vignette)" if eng != "argon"
-                      else "film grade (S-curve)")
+        layers.append("crisp mobile grade + sharpen" if eng == "argon"
+                      else "film grade (S-curve + vignette)")
     if m.get("_tightened"):
         layers.append("edge silence trimmed")
     if moved_captions:
         layers.append("captions moved above the source's burned-in text")
-    if job.get("auto_zoom"):
-        layers.append("slow zoom")
+    motion_preset = ("off" if eng == "prox"
+                     else (job.get("motion_preset")
+                           or ("punchy" if job.get("auto_zoom") else "dynamic")))
+    if motion_preset != "off":
+        layers.append("beat-aware punch-in motion + transition accents")
+    use_audio_polish = (eng != "prox")
+    if use_audio_polish:
+        layers.append("-14 LUFS loudness & speech polish")
 
     crop_x = None
     focus_path = None
+    focus_y = 0.40
     if framing in ("focus", "auto"):
         try:
             v = _vision()
             if v and v.available():
-                focus_path = v.focus_path(src_path, m["start"], m["end"], samples=8)
+                if hasattr(v, "focus_xy_path"):
+                    fxy = v.focus_xy_path(src_path, m["start"], m["end"])
+                    if fxy:
+                        focus_path = [(t, x) for t, x, _y in fxy]
+                        ys = sorted(y for _t, _x, y in fxy)
+                        focus_y = ys[len(ys) // 2]
+                else:
+                    focus_path = v.focus_path(src_path, m["start"], m["end"], samples=10)
                 if not focus_path and framing == "auto":
                     crop_x = v.face_crop_x(src_path, m["start"], m["end"])
         except Exception:
@@ -505,7 +529,11 @@ def _render_clip(job, src_path, m, base, clips_dir, engine=None):
                                  ratio="9:16" if eng == "prox" else (job.get("ratio") or "9:16"),
                                  audio_lead=fields["audio_lead"], crop_x=crop_x,
                                  vignette=(eng != "argon"), auto_zoom=job.get("auto_zoom", False),
-                                 focus_path=focus_path, active=active)
+                                 focus_path=focus_path, active=active,
+                                 beat_times=beat_times, shot_cuts=shot_cuts,
+                                 focus_y=focus_y, motion_preset=motion_preset,
+                                 audio_polish=use_audio_polish,
+                                 progress_bar=(eng == "argon"))
     thumb = None
     try:
         thumb_path = os.path.join(clips_dir, base + ".jpg")
@@ -626,12 +654,15 @@ def process(job_id, src_path):
              active_area=list(active_area) if active_area else None,
              laughs=len(laughs),
              scenes=len(scenes),
+             scene_times=[round(float(t), 2) for t in scenes[:400]],
              source_caption_band=source_caption_band,
              shots=len(cinema_marks) if cinema_marks else 0,
              motion_points=len(motion) if motion else 0,
              segments=segments,
              stage=f"{'using source captions' if mode == 'captions' else f'transcribed via {mode}'} ({len(segments)} blocks)",
              progress=40)
+        # Keep the raw RMS curve in memory only during rendering (not bloated in jobs.json)
+        job_["energy_series"] = energy[0] if energy else []
 
         _set(job_, stage=f"{ENGINES[eng]['name']}: mining + measuring candidates", progress=52)
         # engine selects which selection pass runs. "both" passes None to the story engine
@@ -791,6 +822,7 @@ def process(job_id, src_path):
             detail = detail[:520] + " ... " + detail[-320:]
         _set(job_, status="error", error=detail[:900], stage="failed")
     finally:
+        job_.pop("energy_series", None)
         junk = os.path.join(CONFIG["data_dir"], "tmp", f"{job_id}.wav")
         if os.path.exists(junk):
             os.remove(junk)

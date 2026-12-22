@@ -1,0 +1,23 @@
+﻿[Script Info]
+Title: ClipBlitz captions
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Arial Black,92,&H0000D7FF,&H0000D7FF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,6,1,2,60,60,300,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.04,0:00:00.62,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}We're going Hamilton
+Dialogue: 0,0:00:00.62,0:00:01.52,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}gets a decent
+Dialogue: 0,0:00:01.52,0:00:02.26,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}start and he's
+Dialogue: 0,0:00:02.26,0:00:03.16,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}already ahead of
+Dialogue: 0,0:00:03.16,0:00:04.34,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}Max for Stampen.
+Dialogue: 0,0:00:06.20,0:00:07.04,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}Hamilton leads into
+Dialogue: 0,0:00:07.04,0:00:07.76,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}the first corner.
+Dialogue: 0,0:00:13.32,0:00:14.16,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}This three of
+Dialogue: 0,0:00:14.16,0:00:15.00,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}Chris going into

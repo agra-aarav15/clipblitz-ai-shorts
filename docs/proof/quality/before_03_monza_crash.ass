@@ -1,0 +1,26 @@
+﻿[Script Info]
+Title: ClipBlitz captions
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Arial Black,70,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,10,0,2,60,60,280,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:00.74,Cap,,0,0,0,,{\bord10}chicane.
+Dialogue: 0,0:00:00.74,0:00:00.92,Cap,,0,0,0,,{\bord10}Once again,
+Dialogue: 0,0:00:00.92,0:00:02.46,Cap,,0,0,0,,{\bord10}it's wheel to wheel.
+Dialogue: 0,0:00:02.46,0:00:03.68,Cap,,0,0,0,,{\bord10}Hamilton and this time
+Dialogue: 0,0:00:03.68,0:00:05.26,Cap,,0,0,0,,{\bord10}Verstappen and Hamilton have
+Dialogue: 0,0:00:05.26,0:00:06.00,Cap,,0,0,0,,{\bord10}crashed out.
+Dialogue: 0,0:00:06.12,0:00:07.12,Cap,,0,0,0,,{\bord10}And they are both
+Dialogue: 0,0:00:07.12,0:00:07.58,Cap,,0,0,0,,{\bord10}out.
+Dialogue: 0,0:00:09.64,0:00:11.92,Cap,,0,0,0,,{\bord10}The two championship protagonists
+Dialogue: 0,0:00:11.92,0:00:13.26,Cap,,0,0,0,,{\bord10}have taken each other
+Dialogue: 0,0:00:13.26,0:00:14.62,Cap,,0,0,0,,{\bord10}out of the Italian
+Dialogue: 0,0:00:14.62,0:00:15.00,Cap,,0,0,0,,{\bord10}Grand Prix.

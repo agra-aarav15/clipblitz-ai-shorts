@@ -234,7 +234,7 @@ function fileChosen() {
 /* ============================ live caption preview ============================
    The frame is captured from the owner's OWN file, so the preview is never a
    mock-up; the caption motion is pure CSS on the child spans. */
-const PV_COLORS = { wordpop: '#fff', goldbold: '#FFD700', minimal: '#fff', karaoke: '#FFD700', neon: '#39FF14', box: '#fff' };
+const PV_COLORS = { wordpop: '#B6FF3C', goldbold: '#FFD43B', pill: '#FFE033', punch: '#FF5C38', reel: '#fff', cinema: '#F2C14E', minimal: '#fff', karaoke: '#FFD700', neon: '#39FF14', box: '#fff' };
 const PV_WORDS = ['Your captions', 'look insane', 'in every style'];
 
 function captureFrame(file) {

@@ -220,24 +220,32 @@ def scene_grammar(start, end, series, marks, segments):
 
 # ---------------------------------------------------------------- cinematic finish
 
-# A restrained film look: gentle S-curve contrast, slight lift in the blacks, mild desaturation
-# of the highlights, and a soft vignette. Tuned to read as "graded", not "filtered".
-GRADE = ("eq=contrast=1.08:brightness=-0.012:saturation=0.94:gamma=0.98,"
-         "curves=r='0/0.015 0.5/0.52 1/0.985':g='0/0.015 0.5/0.52 1/0.985':"
-         "b='0/0.02 0.5/0.515 1/0.975',"
-         "vignette=PI/4.6")
+# Crisp mobile-screen grade: rich S-curve contrast, vibrant natural saturation,
+# fast 3x3 clarity sharpen, and a soft vignette. Reads sharp on phone OLEDs.
+GRADE = ("eq=contrast=1.10:brightness=-0.006:saturation=1.08:gamma=0.98,"
+         "curves=r='0/0.010 0.5/0.525 1/0.990':g='0/0.010 0.5/0.520 1/0.988':"
+         "b='0/0.016 0.5/0.512 1/0.980',"
+         "unsharp=3:3:0.45:3:3:0.0,"
+         "vignette=PI/4.8")
 
-GRAIN = ("noise=alls=6:allf=t+u")
+GRAIN = ("noise=alls=5:allf=t+u")
 
 
 def cinematic_filters(grade=True, grain=False, vignette=True):
     """Human-readable filter chain for the cinematic finish (minus the vignette if asked)."""
     parts = []
     if grade:
-        parts.append(GRADE if vignette else GRADE.replace(",vignette=PI/4.6", ""))
+        parts.append(GRADE if vignette else GRADE.replace(",vignette=PI/4.8", ""))
     if grain:
         parts.append(GRAIN)
     return ",".join(parts)
+
+
+def beat_snap(start, end, beats, segments, duration, tol=0.6, min_len=12.0, max_len=70.0):
+    """Delegate beat-aware edge alignment to the motion engine."""
+    from . import motion
+    return motion.beat_snap(start, end, beats, segments, duration,
+                            tol=tol, min_len=min_len, max_len=max_len)
 
 
 RATIOS = {

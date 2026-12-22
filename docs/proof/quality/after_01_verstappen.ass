@@ -1,0 +1,53 @@
+﻿[Script Info]
+Title: ClipBlitz captions
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Impact,94,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,1,0,1,6,4,2,80,110,340,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.02,0:00:00.30,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}NEARLY{\r} {\c&H00E6E6E6}A{\r} {\c&H00E6E6E6}COLLISION{\r}
+Dialogue: 0,0:00:00.30,0:00:00.50,Cap,,0,0,0,,{\c&H00E6E6E6}NEARLY{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}A{\r} {\c&H00E6E6E6}COLLISION{\r}
+Dialogue: 0,0:00:00.50,0:00:00.86,Cap,,0,0,0,,{\c&H00E6E6E6}NEARLY{\r} {\c&H00E6E6E6}A{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}COLLISION{\r}
+Dialogue: 0,0:00:00.86,0:00:01.24,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}THERE,{\r}
+Dialogue: 0,0:00:01.24,0:00:01.30,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}THAT{\r} {\c&H00E6E6E6}WOULD{\r} {\c&H00E6E6E6}HAVE{\r}
+Dialogue: 0,0:00:01.30,0:00:01.88,Cap,,0,0,0,,{\c&H00E6E6E6}THAT{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}WOULD{\r} {\c&H00E6E6E6}HAVE{\r}
+Dialogue: 0,0:00:01.88,0:00:01.98,Cap,,0,0,0,,{\c&H00E6E6E6}THAT{\r} {\c&H00E6E6E6}WOULD{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}HAVE{\r}
+Dialogue: 0,0:00:01.98,0:00:02.08,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}BEEN{\r} {\c&H00E6E6E6}AN{\r} {\c&H00E6E6E6}EXPENSIVE{\r}
+Dialogue: 0,0:00:02.08,0:00:02.14,Cap,,0,0,0,,{\c&H00E6E6E6}BEEN{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}AN{\r} {\c&H00E6E6E6}EXPENSIVE{\r}
+Dialogue: 0,0:00:02.14,0:00:02.56,Cap,,0,0,0,,{\c&H00E6E6E6}BEEN{\r} {\c&H00E6E6E6}AN{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}EXPENSIVE{\r}
+Dialogue: 0,0:00:02.56,0:00:02.94,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}COLLISION{\r} {\c&H00E6E6E6}THAT{\r} {\c&H00E6E6E6}ONE.{\r}
+Dialogue: 0,0:00:02.94,0:00:03.18,Cap,,0,0,0,,{\c&H00E6E6E6}COLLISION{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}THAT{\r} {\c&H00E6E6E6}ONE.{\r}
+Dialogue: 0,0:00:03.18,0:00:03.82,Cap,,0,0,0,,{\c&H00E6E6E6}COLLISION{\r} {\c&H00E6E6E6}THAT{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}ONE.{\r}
+Dialogue: 0,0:00:03.90,0:00:04.14,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}OFF{\r} {\c&H00E6E6E6}THE{\r} {\c&H003CFFB6}RACE!{\r}
+Dialogue: 0,0:00:04.14,0:00:04.30,Cap,,0,0,0,,{\c&H00E6E6E6}OFF{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}THE{\r} {\c&H003CFFB6}RACE!{\r}
+Dialogue: 0,0:00:04.30,0:00:04.88,Cap,,0,0,0,,{\c&H00E6E6E6}OFF{\r} {\c&H00E6E6E6}THE{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}RACE!{\r}
+Dialogue: 0,0:00:04.88,0:00:05.86,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}AND{\r} {\c&H00E6E6E6}THE{\r} {\c&H003CFFB6}WINNER{\r}
+Dialogue: 0,0:00:05.86,0:00:06.02,Cap,,0,0,0,,{\c&H00E6E6E6}AND{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}THE{\r} {\c&H003CFFB6}WINNER{\r}
+Dialogue: 0,0:00:06.02,0:00:06.24,Cap,,0,0,0,,{\c&H00E6E6E6}AND{\r} {\c&H00E6E6E6}THE{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}WINNER{\r}
+Dialogue: 0,0:00:06.24,0:00:06.84,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}IS...{\r}
+Dialogue: 0,0:00:06.84,0:00:08.22,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}MAX!{\r}
+Dialogue: 0,0:00:08.26,0:00:08.42,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}YOU{\r} {\c&H00E6E6E6}WANT{\r} {\c&H00E6E6E6}TO{\r}
+Dialogue: 0,0:00:08.42,0:00:08.48,Cap,,0,0,0,,{\c&H00E6E6E6}YOU{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}WANT{\r} {\c&H00E6E6E6}TO{\r}
+Dialogue: 0,0:00:08.48,0:00:08.58,Cap,,0,0,0,,{\c&H00E6E6E6}YOU{\r} {\c&H00E6E6E6}WANT{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}TO{\r}
+Dialogue: 0,0:00:08.58,0:00:08.70,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}TRY{\r} {\c&H00E6E6E6}THE{\r} {\c&H003CFFB6}BRAKE?{\r}
+Dialogue: 0,0:00:08.70,0:00:08.84,Cap,,0,0,0,,{\c&H00E6E6E6}TRY{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}THE{\r} {\c&H003CFFB6}BRAKE?{\r}
+Dialogue: 0,0:00:08.84,0:00:09.18,Cap,,0,0,0,,{\c&H00E6E6E6}TRY{\r} {\c&H00E6E6E6}THE{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}BRAKE?{\r}
+Dialogue: 0,0:00:09.18,0:00:10.60,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}PUSH!{\r}
+Dialogue: 0,0:00:12.12,0:00:12.26,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}OH{\r} {\c&H00E6E6E6}MY{\r} {\c&H003CFFB6}GOD!{\r}
+Dialogue: 0,0:00:12.26,0:00:12.38,Cap,,0,0,0,,{\c&H00E6E6E6}OH{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}MY{\r} {\c&H003CFFB6}GOD!{\r}
+Dialogue: 0,0:00:12.38,0:00:13.35,Cap,,0,0,0,,{\c&H00E6E6E6}OH{\r} {\c&H00E6E6E6}MY{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}GOD!{\r}
+Dialogue: 0,0:00:13.36,0:00:13.78,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}IT{\r} {\c&H00E6E6E6}BRAKES{\r} {\c&H003CFFB6}WELL?{\r}
+Dialogue: 0,0:00:13.78,0:00:13.94,Cap,,0,0,0,,{\c&H00E6E6E6}IT{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}BRAKES{\r} {\c&H003CFFB6}WELL?{\r}
+Dialogue: 0,0:00:13.94,0:00:14.30,Cap,,0,0,0,,{\c&H00E6E6E6}IT{\r} {\c&H00E6E6E6}BRAKES{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}WELL?{\r}
+Dialogue: 0,0:00:14.30,0:00:14.36,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}OH{\r} {\c&H00E6E6E6}MY{\r} {\c&H003CFFB6}GOD,{\r}
+Dialogue: 0,0:00:14.36,0:00:14.48,Cap,,0,0,0,,{\c&H00E6E6E6}OH{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}MY{\r} {\c&H003CFFB6}GOD,{\r}
+Dialogue: 0,0:00:14.48,0:00:14.68,Cap,,0,0,0,,{\c&H00E6E6E6}OH{\r} {\c&H00E6E6E6}MY{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}GOD,{\r}
+Dialogue: 0,0:00:14.68,0:00:14.86,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}IT{\r} {\c&H00E6E6E6}STEERS{\r}
+Dialogue: 0,0:00:14.86,0:00:15.17,Cap,,0,0,0,,{\c&H00E6E6E6}IT{\r} {\c&H003CFFB6\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}STEERS{\r}

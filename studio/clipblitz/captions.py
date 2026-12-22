@@ -1,61 +1,130 @@
-"""Caption engine v2 — animated word-by-word subtitles as ASS, burned by ffmpeg/libass.
+"""Caption engine v3 — Reels Factory kinetic word-by-word ASS captions.
 
-Six presets, size + position controls. Word timings come from Whisper; without
-them a block-level fallback is used so captions still render.
+Ten presets with active-word highlight + spring overshoot, automatic keyword
+emphasis (numbers, currency, exclamations, power words), smart balanced wrap,
+real BorderStyle=3 boxes/pills, and Shorts/Reels UI safe-zone margins.
+
+Word timings come from Whisper or source captions; without them a steady
+block fallback still renders cleanly.
 """
 
-import math
+import re
 
-# ASS colours are &HAABBGGRR (BGR order, 00 = opaque)
+# ASS colours are &HAABBGGRR (BGR order, 00 = opaque, FF = transparent)
 def _c(hex_rgb, alpha=0x00):
-    r, g, b = hex_rgb.lstrip("#")[0:2], hex_rgb.lstrip("#")[2:4], hex_rgb.lstrip("#")[4:6]
+    h = hex_rgb.lstrip("#")
+    r, g, b = h[0:2], h[2:4], h[4:6]
     return f"&H{alpha:02X}{b.upper()}{g.upper()}{r.upper()}"
+
 
 # PlayRes canvas matches the render: 1080x1920 vertical
 W, H = 1080, 1920
 
+# Safe margins clear Reels/Shorts right-side icon rail and bottom chrome.
+MARGIN_L = 80
+MARGIN_R = 110
+
+_NUM_RE = re.compile(r"[\d$£€₹%+]")
+_STRONG_PUNCT_RE = re.compile(r"[!?]")
+_EMPHASIS_WORDS = {
+    "never", "always", "every", "secret", "truth", "actually", "literally",
+    "insane", "crazy", "viral", "worst", "best", "first", "last", "only",
+    "stop", "watch", "wait", "win", "won", "winner", "crash", "crashed",
+    "out", "lead", "ahead", "final", "championship", "title", "billion",
+    "million", "impossible", "mistake", "warning", "dead", "fast", "huge",
+    "shock", "shocked", "breaking", "legend", "record", "king", "god",
+}
+
 PRESETS = {
     "wordpop": {
-        "name": "Word Pop", "desc": "MrBeast-style chunks that pop in. White on black outline.",
-        "font": "Arial Black", "size": 88, "primary": "#FFFFFF", "outline": "#000000",
-        "outline_w": 5, "box": False, "chunk": 3, "effect": "pop", "margin_v": 300,
-        "bold": 1, "sample_bg": "#000000", "sample_color": "#FFFFFF",
+        "name": "Word Pop",
+        "desc": "Kinetic uppercase chunks with electric lime active-word pop.",
+        "font": "Impact", "size": 94, "primary": "#FFFFFF", "accent": "#B6FF3C",
+        "dim": "#E6E6E6", "outline": "#000000", "outline_w": 6, "shadow": 4,
+        "box": False, "chunk": 3, "effect": "active_pop", "upper": True,
+        "margin_v": 340, "bold": 1, "spacing": 1,
+        "sample_bg": "#07060D", "sample_color": "#B6FF3C",
     },
     "goldbold": {
-        "name": "Bold Gold", "desc": "Fat golden words with a heavy black edge. The signature look.",
-        "font": "Arial Black", "size": 92, "primary": "#FFD700", "outline": "#000000",
-        "outline_w": 6, "box": False, "chunk": 3, "effect": "pop", "margin_v": 300,
-        "bold": 1, "sample_bg": "#000000", "sample_color": "#FFD700",
+        "name": "Bold Gold",
+        "desc": "Signature gold active-word punch with crisp white context.",
+        "font": "Impact", "size": 96, "primary": "#FFFFFF", "accent": "#FFD43B",
+        "dim": "#EAEAEA", "outline": "#000000", "outline_w": 6, "shadow": 4,
+        "box": False, "chunk": 3, "effect": "active_pop", "upper": True,
+        "margin_v": 340, "bold": 1, "spacing": 1,
+        "sample_bg": "#07060D", "sample_color": "#FFD43B",
+    },
+    "pill": {
+        "name": "Viral Pill",
+        "desc": "Translucent dark box with bright yellow active-word highlight.",
+        "font": "Arial Black", "size": 74, "primary": "#FFFFFF", "accent": "#FFE033",
+        "dim": "#E2E2E2", "outline": "#08080C", "outline_alpha": 0x45,
+        "outline_w": 14, "shadow": 0, "box": True, "chunk": 3,
+        "effect": "active_pill", "upper": True, "margin_v": 340, "bold": 1,
+        "spacing": 0, "sample_bg": "#08080C", "sample_color": "#FFE033",
+    },
+    "punch": {
+        "name": "Punch Impact",
+        "desc": "Fast trailer-cut bursts that punch in on every beat word.",
+        "font": "Impact", "size": 106, "primary": "#FFFFFF", "accent": "#FF5C38",
+        "accent_alt": "#B6FF3C", "dim": "#EFEFEF", "outline": "#000000",
+        "outline_w": 7, "shadow": 5, "box": False, "chunk": 2,
+        "effect": "active_punch", "upper": True, "margin_v": 360, "bold": 1,
+        "spacing": 2, "sample_bg": "#07060D", "sample_color": "#FF5C38",
     },
     "reel": {
-        "name": "Reel Clean", "desc": "Clean white reel captions: strong, but not shouting.",
-        "font": "Arial", "size": 70, "primary": "#FFFFFF", "outline": "#000000",
-        "outline_w": 3, "box": False, "chunk": 5, "effect": "none", "margin_v": 300,
-        "bold": 1, "sample_bg": "#000000", "sample_color": "#FFFFFF",
+        "name": "Reel Clean",
+        "desc": "Clean modern reel captions with subtle active-word emphasis.",
+        "font": "Bahnschrift", "size": 72, "primary": "#FFFFFF", "accent": "#FFE066",
+        "dim": "#D8DCE2", "outline": "#000000", "outline_w": 4, "shadow": 3,
+        "box": False, "chunk": 4, "effect": "active_clean", "upper": False,
+        "margin_v": 340, "bold": 1, "spacing": 0,
+        "sample_bg": "#0B0D12", "sample_color": "#FFFFFF",
+    },
+    "cinema": {
+        "name": "Cinema Editorial",
+        "desc": "Refined film subtitles with warm gold keyword highlights.",
+        "font": "Bahnschrift", "size": 64, "primary": "#F6F3EC", "accent": "#F2C14E",
+        "dim": "#DEDAD2", "outline": "#000000", "outline_w": 3, "shadow": 4,
+        "box": False, "chunk": 5, "effect": "editorial", "upper": True,
+        "margin_v": 310, "bold": 1, "spacing": 3,
+        "sample_bg": "#0C0C0E", "sample_color": "#F2C14E",
     },
     "minimal": {
-        "name": "Minimal White", "desc": "Clean thin white — lets the footage speak.",
-        "font": "Arial", "size": 64, "primary": "#FFFFFF", "outline": "#000000",
-        "outline_w": 2, "box": False, "chunk": 5, "effect": "none", "margin_v": 240,
-        "bold": 0, "sample_bg": "#111111", "sample_color": "#FFFFFF",
+        "name": "Minimal White",
+        "desc": "Clean refined white — lets cinematic footage breathe.",
+        "font": "Segoe UI", "size": 64, "primary": "#FFFFFF", "accent": "#FFFFFF",
+        "outline": "#000000", "outline_w": 3, "shadow": 3,
+        "box": False, "chunk": 5, "effect": "fade_clean", "upper": False,
+        "margin_v": 290, "bold": 0, "spacing": 0,
+        "sample_bg": "#111111", "sample_color": "#FFFFFF",
     },
     "karaoke": {
-        "name": "Karaoke Gold", "desc": "Full sentence with a golden sweep that follows your voice.",
+        "name": "Karaoke Gold",
+        "desc": "Smooth golden fill sweep that tracks your spoken voice.",
         "font": "Arial Black", "size": 76, "primary": "#FFD700", "secondary": "#FFFFFF",
-        "outline": "#000000", "outline_w": 4, "box": False, "chunk": 10, "effect": "karaoke",
-        "margin_v": 320, "bold": 1, "sample_bg": "#000000", "sample_color": "#FFD700",
+        "outline": "#000000", "outline_w": 5, "shadow": 3,
+        "box": False, "chunk": 6, "effect": "karaoke", "upper": False,
+        "margin_v": 340, "bold": 1, "spacing": 0,
+        "sample_bg": "#000000", "sample_color": "#FFD700",
     },
     "neon": {
-        "name": "Neon Shake", "desc": "Glowing neon words that jitter with the beat.",
-        "font": "Arial Black", "size": 84, "primary": "#39FF14", "outline": "#003300",
-        "outline_w": 3, "box": False, "chunk": 3, "effect": "shake", "margin_v": 300,
-        "bold": 1, "sample_bg": "#001a00", "sample_color": "#39FF14",
+        "name": "Neon Pulse",
+        "desc": "Electric green active-word pop with subtle kinetic energy.",
+        "font": "Impact", "size": 90, "primary": "#FFFFFF", "accent": "#39FF14",
+        "dim": "#E0FFE0", "outline": "#003300", "outline_w": 4, "shadow": 4,
+        "box": False, "chunk": 3, "effect": "neon_pulse", "upper": True,
+        "margin_v": 340, "bold": 1, "spacing": 1,
+        "sample_bg": "#001a00", "sample_color": "#39FF14",
     },
     "box": {
-        "name": "Classic Box", "desc": "White on a solid black box — maximum readability.",
-        "font": "Arial Black", "size": 70, "primary": "#FFFFFF", "outline": "#000000",
-        "outline_w": 10, "box": True, "chunk": 4, "effect": "none", "margin_v": 280,
-        "bold": 1, "sample_bg": "#000000", "sample_color": "#FFFFFF",
+        "name": "Classic Box",
+        "desc": "Crisp bold white on a real opaque dark box — max legibility.",
+        "font": "Arial Black", "size": 70, "primary": "#FFFFFF", "accent": "#FFE033",
+        "outline": "#000000", "outline_alpha": 0x20, "outline_w": 12, "shadow": 0,
+        "box": True, "chunk": 4, "effect": "none", "upper": False,
+        "margin_v": 330, "bold": 1, "spacing": 0,
+        "sample_bg": "#000000", "sample_color": "#FFFFFF",
     },
 }
 
@@ -64,11 +133,27 @@ DEFAULT_STYLE = "wordpop"
 
 def _fmt(t):
     """ASS timestamp: h:mm:ss.cc"""
-    cs = int(round(t * 100))
+    cs = max(0, int(round(t * 100)))
     h, cs = divmod(cs, 360000)
     m, cs = divmod(cs, 6000)
     s, cs = divmod(cs, 100)
     return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def _clean_word(word, upper=False):
+    text = (word or "").replace("{", "").replace("}", "").replace("\n", " ").strip()
+    return text.upper() if upper else text
+
+
+def _is_keyword(word):
+    """Heuristic keyword detector (numbers, currency, exclamations, punch words)."""
+    raw = (word or "").strip()
+    if not raw:
+        return False
+    if _NUM_RE.search(raw) or _STRONG_PUNCT_RE.search(raw):
+        return True
+    stripped = re.sub(r"[^A-Za-z']", "", raw).lower()
+    return stripped in _EMPHASIS_WORDS
 
 
 def chunk_words(words, max_len, max_chars=None, pause=0.6, break_on_punct=True):
@@ -104,62 +189,199 @@ def chunk_words(words, max_len, max_chars=None, pause=0.6, break_on_punct=True):
 
 
 def _style_line(p, size_scale, position):
-    size = max(28, int(p["size"] * size_scale))
-    margin_v = int(p["margin_v"] * (1.35 if position == "middle" else 1.0))
+    size = max(28, int(p["size"] * float(size_scale or 1.0)))
     if position == "middle":
         alignment = 5
+        margin_v = int(p["margin_v"] * 0.5)
     elif position == "top":
-        alignment, margin_v = 8, 260
+        alignment = 8
+        margin_v = 240
     else:
         alignment = 2
+        margin_v = int(p["margin_v"])
     outline = p["outline_w"]
-    if p.get("box"):
-        border_style = 3  # opaque box uses Outline as padding
-    else:
-        border_style = 1
+    is_box = bool(p.get("box"))
+    border_style = 3 if is_box else 1
+    out_alpha = int(p.get("outline_alpha", 0x00))
+    shadow = 0 if is_box else int(p.get("shadow", 3))
+    spacing = int(p.get("spacing", 0))
     secondary = p.get("secondary", p["primary"])
-    return (f"Style: Cap,{p['font']},{size},{_c(p['primary'])},{_c(secondary)},{_c(p['outline'])},"
-            f"&H80000000,{p['bold']},0,0,0,100,100,0,0,1,{outline},{0 if p.get('box') else 1},"
-            f"{alignment},{60},{60},{margin_v},1")
+    # BackColour is used by BorderStyle=3 as the opaque/translucent box fill in libass
+    # AND by BorderStyle=1 as the drop shadow colour.
+    back_col = _c(p["outline"], out_alpha) if is_box else "&H96000000"
+    outline_col = _c(p["outline"], out_alpha)
+    return (f"Style: Cap,{p['font']},{size},{_c(p['primary'])},{_c(secondary)},{outline_col},"
+            f"{back_col},{p['bold']},0,0,0,100,100,{spacing},0,{border_style},{outline},{shadow},"
+            f"{alignment},{MARGIN_L},{MARGIN_R},{margin_v},1")
 
 
 def _event(t0, t1, text):
     return f"Dialogue: 0,{_fmt(t0)},{_fmt(t1)},Cap,,0,0,0,,{text}"
 
 
-def _clamp_events(events, minimum=0.18):
-    """One caption at a time. Whisper word timings can overlap by a few milliseconds;
-    two ASS events over the same frame look like double-printed subtitles. Each event
-    starts no earlier than the previous one ended, and keeps a minimum readable hold."""
+def _clamp_events(events, minimum=0.06):
+    """One caption at a time. Never emit overlapping events so libass cannot
+    double-print two subtitles over the same frame."""
     ordered = sorted((float(a), float(b), text) for a, b, text in events)
     out, prev_end = [], 0.0
     for a, b, text in ordered:
         a = max(a, prev_end)
-        b = max(b, a + minimum)
+        if b < a + minimum:
+            b = a + minimum
         out.append((a, b, text))
         prev_end = b
     return out
 
 
-def _pop_tags():
-    return r"{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}"
+def _pop_tags(scale_from=88, scale_peak=114, scale_end=100, t_peak=58, t_settle=135):
+    """Crisp anticipation -> overshoot -> settle ASS transform."""
+    return (rf"{{\fscx{scale_from}\fscy{scale_from}"
+            rf"\t(0,{t_peak},0.55,\fscx{scale_peak}\fscy{scale_peak})"
+            rf"\t({t_peak},{t_settle},1.35,\fscx{scale_end}\fscy{scale_end})}}")
 
 
-def _shake_pos(i, base_y):
-    x = W // 2 + (((i * 37) % 3) - 1) * 22
-    y = base_y + (((i * 53) % 3) - 1) * 14
-    return rf"{{\pos({x},{y})\blur2}}"
+def _render_active_chunk(chunk, active_idx, p, accent_hex, chunk_idx, effect):
+    """Build one ASS Dialogue text showing the chunk with `active_idx` highlighted."""
+    upper = bool(p.get("upper", False))
+    dim_col = _c(p.get("dim", p["primary"]))
+    acc_col = _c(accent_hex)
+    base_col = _c(p["primary"])
+    parts = []
+    for wi, w in enumerate(chunk):
+        txt = _clean_word(w["word"], upper=upper)
+        if not txt:
+            continue
+        is_act = (wi == active_idx)
+        is_kw = _is_keyword(w["word"])
+        if effect == "active_pill":
+            # Keep uniform scale and avoid \r inside BorderStyle=3 so libass
+            # renders ONE seamless pill box instead of overlapping dark seams.
+            col = acc_col if (is_act or is_kw) else dim_col
+            parts.append(rf"{{\c{col}}}{txt}")
+        elif effect == "active_clean":
+            if is_act:
+                parts.append(rf"{{\c{acc_col}\fscx105\fscy105}}{txt}{{\r}}")
+            elif is_kw:
+                parts.append(rf"{{\c{acc_col}}}{txt}{{\r}}")
+            else:
+                parts.append(rf"{{\c{dim_col}}}{txt}{{\r}}")
+        elif effect == "neon_pulse":
+            if is_act:
+                parts.append(
+                    rf"{{\c{acc_col}\3c{_c('#005500')}\bord5\blur1.2"
+                    rf"\fscx96\fscy96\t(0,55,0.5,\fscx115\fscy115)\t(55,130,1.4,\fscx104\fscy104)}}{txt}{{\r}}"
+                )
+            else:
+                parts.append(rf"{{\c{dim_col}}}{txt}{{\r}}")
+        elif effect == "active_punch":
+            if is_act:
+                parts.append(
+                    rf"{{\c{acc_col}\fscx90\fscy90"
+                    rf"\t(0,50,0.5,\fscx120\fscy120)\t(50,125,1.4,\fscx105\fscy105)}}{txt}{{\r}}"
+                )
+            elif is_kw:
+                parts.append(rf"{{\c{acc_col}}}{txt}{{\r}}")
+            else:
+                parts.append(rf"{{\c{base_col}}}{txt}{{\r}}")
+        else:  # active_pop
+            if is_act:
+                parts.append(
+                    rf"{{\c{acc_col}\fscx94\fscy94"
+                    rf"\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}}{txt}{{\r}}"
+                )
+            elif is_kw:
+                parts.append(rf"{{\c{acc_col}}}{txt}{{\r}}")
+            else:
+                parts.append(rf"{{\c{dim_col}}}{txt}{{\r}}")
+
+    line = " ".join(parts)
+    if effect == "active_punch":
+        # Tiny vertical kick on the whole chunk for trailer-style impact
+        return r"{\fscx94\fscy94\t(0,65,0.6,\fscx104\fscy104)\t(65,140,1.3,\fscx100\fscy100)}" + line
+    return line
+
+
+def _build_chunk_events(chunks, p, effect, beat_times=None):
+    """Turn word chunks into non-overlapping ASS (t0, t1, text) events."""
+    events = []
+    upper = bool(p.get("upper", False))
+    accent_main = p.get("accent", p["primary"])
+    accent_alt = p.get("accent_alt", accent_main)
+
+    if effect == "karaoke":
+        for chunk in chunks:
+            t0, t1 = chunk[0]["start"], chunk[-1]["end"]
+            parts = "".join(
+                rf"{{\kf{max(1, int(round((w['end'] - w['start']) * 100)))}}}{_clean_word(w['word'], upper)} "
+                for w in chunk
+            )
+            events.append((t0, t1, r"{\k0}" + parts.rstrip()))
+        return events
+
+    if effect in ("active_pop", "active_pill", "active_punch", "active_clean", "neon_pulse"):
+        beats = [float(b) for b in (beat_times or [])]
+        for ci, chunk in enumerate(chunks):
+            c_start = float(chunk[0]["start"])
+            c_end = float(chunk[-1]["end"])
+            # Hold the last word slightly through a short trailing gap (max 0.22s),
+            # never crossing into the next chunk.
+            next_start = float(chunks[ci + 1][0]["start"]) if ci + 1 < len(chunks) else c_end + 0.18
+            hold_end = min(c_end + 0.22, max(c_end, next_start - 0.01))
+            for wi, w in enumerate(chunk):
+                wt0 = max(c_start, float(w["start"]))
+                wt1 = float(chunk[wi + 1]["start"]) if wi + 1 < len(chunk) else hold_end
+                if wt1 > next_start and ci + 1 < len(chunks):
+                    wt1 = max(wt0 + 0.03, next_start)
+                if wt1 <= wt0 + 0.02:
+                    wt1 = wt0 + 0.06
+                on_beat = any(abs(wt0 - bt) <= 0.18 for bt in beats)
+                acc = accent_alt if (effect == "active_punch" and (on_beat or ci % 2 == 1)) else accent_main
+                # First frame of chunk gets subtle whole-chunk pop-in
+                prefix = ""
+                if wi == 0 and effect in ("active_pop", "neon_pulse"):
+                    prefix = r"{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}"
+                txt = _render_active_chunk(chunk, wi, p, acc, ci, effect)
+                events.append((wt0, wt1, prefix + txt))
+        return events
+
+    if effect == "editorial":
+        acc_col = _c(accent_main)
+        for chunk in chunks:
+            t0, t1 = chunk[0]["start"], chunk[-1]["end"]
+            parts = []
+            for w in chunk:
+                cw = _clean_word(w["word"], upper=upper)
+                if not cw:
+                    continue
+                if _is_keyword(w["word"]):
+                    parts.append(rf"{{\c{acc_col}}}{cw}{{\r}}")
+                else:
+                    parts.append(cw)
+            events.append((t0, t1, r"{\fad(80,60)}" + " ".join(parts)))
+        return events
+
+    # Classic box / minimal / fallback
+    for i, chunk in enumerate(chunks):
+        t0, t1 = chunk[0]["start"], chunk[-1]["end"]
+        text = " ".join(_clean_word(w["word"], upper=upper) for w in chunk)
+        if effect == "fade_clean":
+            text = r"{\fad(65,55)}" + text
+        elif effect == "pop":
+            text = _pop_tags() + text
+        if p.get("box"):
+            text = r"{\bord" + str(p["outline_w"]) + "}" + text
+        events.append((t0, t1, text))
+    return events
 
 
 def build_ass(words, window, style_id, size_scale, position, out_path, margin_v=None,
-              chunk=None, break_on_punct=True):
+              chunk=None, break_on_punct=True, beat_times=None):
     """words: [{word,start,end}] absolute times; window: (start, end) of the clip."""
     p = dict(PRESETS.get(style_id, PRESETS[DEFAULT_STYLE]))
     if margin_v is not None:
         p["margin_v"] = int(margin_v)
     if chunk is not None:
-        # Live speech does not have studio-clean word gaps. Three-word pops can
-        # flicker several times a second; a five-word live chunk is calmer.
+        # Live speech does not have studio-clean word gaps. Keep an explicit override.
         p["chunk"] = max(2, int(chunk))
     w0, w1 = window
     inside = [w for w in words if w["end"] > w0 and w["start"] < w1]
@@ -169,35 +391,27 @@ def build_ass(words, window, style_id, size_scale, position, out_path, margin_v=
     rel = [{"word": w["word"], "start": max(w["start"] - w0, 0.0),
             "end": min(w["end"] - w0, w1 - w0)} for w in inside]
     rel = [w for w in rel if w["end"] > w["start"]]
+    # Preserve transcript word order while enforcing monotonic timestamps so
+    # overlapping Whisper words (e.g. both clamped to 0.0) never swap chunks.
+    prev_s = 0.0
+    for w in rel:
+        if w["start"] < prev_s:
+            w["start"] = prev_s
+        if w["end"] < w["start"] + 0.04:
+            w["end"] = w["start"] + 0.04
+        prev_s = w["start"]
 
-    events = []
-    if p["effect"] == "karaoke":
-        for chunk in chunk_words(rel, p["chunk"], break_on_punct=break_on_punct):
-            t0, t1 = chunk[0]["start"], chunk[-1]["end"]
-            parts = "".join(rf"{{\k{max(1, int(round((w['end'] - w['start']) * 100)))}}}{w['word']} "
-                            for w in chunk)
-            events.append((t0, t1, "{\\k0}" + parts.rstrip()))
-    else:
-        for i, chunk in enumerate(chunk_words(rel, p["chunk"],
-                                               break_on_punct=break_on_punct)):
-            t0, t1 = chunk[0]["start"], chunk[-1]["end"]
-            text = " ".join(w["word"] for w in chunk)
-            text = text.replace("{", "").replace("}", "")
-            if p["effect"] == "pop":
-                text = _pop_tags() + text
-            elif p["effect"] == "shake":
-                base_y = H - p["margin_v"]
-                text = _shake_pos(i, base_y) + text
-            if p.get("box"):
-                text = r"{\bord" + str(p["outline_w"]) + "}" + text
-            events.append((t0, t1, text))
+    chunks = chunk_words(rel, p["chunk"], break_on_punct=break_on_punct)
+    events = _build_chunk_events(chunks, p, p.get("effect", "none"), beat_times=beat_times)
+    min_hold = 0.06 if p.get("effect", "").startswith(("active_", "neon_")) else 0.18
+    events = _clamp_events(events, minimum=min_hold)
 
     header = f"""[Script Info]
 Title: ClipBlitz captions
 ScriptType: v4.00+
 PlayResX: {W}
 PlayResY: {H}
-WrapStyle: 2
+WrapStyle: 0
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
@@ -207,7 +421,6 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    events = _clamp_events(events)
     with open(out_path, "w", encoding="utf-8-sig") as f:
         f.write(header + "\n".join(_event(*event) for event in events) + "\n")
     return out_path

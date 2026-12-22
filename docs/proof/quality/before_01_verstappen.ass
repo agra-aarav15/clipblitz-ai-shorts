@@ -1,0 +1,30 @@
+﻿[Script Info]
+Title: ClipBlitz captions
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Arial Black,88,&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,1,0,0,0,100,100,0,0,1,5,1,2,60,60,300,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.02,0:00:00.86,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}Nearly a collision
+Dialogue: 0,0:00:00.86,0:00:01.24,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}there,
+Dialogue: 0,0:00:01.24,0:00:01.98,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}that would have
+Dialogue: 0,0:00:01.98,0:00:02.56,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}been an expensive
+Dialogue: 0,0:00:02.56,0:00:03.60,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}collision that one.
+Dialogue: 0,0:00:03.90,0:00:04.92,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}Off the race!
+Dialogue: 0,0:00:04.92,0:00:06.24,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}And the winner
+Dialogue: 0,0:00:06.24,0:00:06.84,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}is...
+Dialogue: 0,0:00:06.84,0:00:08.00,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}Max!
+Dialogue: 0,0:00:08.26,0:00:08.58,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}You want to
+Dialogue: 0,0:00:08.58,0:00:09.18,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}try the brake?
+Dialogue: 0,0:00:09.18,0:00:10.38,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}Push!
+Dialogue: 0,0:00:12.12,0:00:13.14,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}Oh my god!
+Dialogue: 0,0:00:13.36,0:00:14.30,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}It brakes well?
+Dialogue: 0,0:00:14.30,0:00:14.68,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}Oh my god,
+Dialogue: 0,0:00:14.68,0:00:15.00,Cap,,0,0,0,,{\fscx82\fscy82\t(0,70,\fscx110\fscy110)\t(70,130,\fscx100\fscy100)}it steers

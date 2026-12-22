@@ -1,0 +1,41 @@
+﻿[Script Info]
+Title: ClipBlitz captions
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,Impact,96,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,1,0,0,0,100,100,1,0,1,6,4,2,80,110,340,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.04,0:00:00.18,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}WE'RE{\r} {\c&H00EAEAEA}GOING{\r} {\c&H00EAEAEA}HAMILTON{\r}
+Dialogue: 0,0:00:00.18,0:00:00.26,Cap,,0,0,0,,{\c&H00EAEAEA}WE'RE{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}GOING{\r} {\c&H00EAEAEA}HAMILTON{\r}
+Dialogue: 0,0:00:00.26,0:00:00.62,Cap,,0,0,0,,{\c&H00EAEAEA}WE'RE{\r} {\c&H00EAEAEA}GOING{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}HAMILTON{\r}
+Dialogue: 0,0:00:00.62,0:00:01.02,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}GETS{\r} {\c&H00EAEAEA}A{\r} {\c&H00EAEAEA}DECENT{\r}
+Dialogue: 0,0:00:01.02,0:00:01.28,Cap,,0,0,0,,{\c&H00EAEAEA}GETS{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}A{\r} {\c&H00EAEAEA}DECENT{\r}
+Dialogue: 0,0:00:01.28,0:00:01.52,Cap,,0,0,0,,{\c&H00EAEAEA}GETS{\r} {\c&H00EAEAEA}A{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}DECENT{\r}
+Dialogue: 0,0:00:01.52,0:00:01.92,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}START{\r} {\c&H00EAEAEA}AND{\r} {\c&H00EAEAEA}HE'S{\r}
+Dialogue: 0,0:00:01.92,0:00:02.00,Cap,,0,0,0,,{\c&H00EAEAEA}START{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}AND{\r} {\c&H00EAEAEA}HE'S{\r}
+Dialogue: 0,0:00:02.00,0:00:02.26,Cap,,0,0,0,,{\c&H00EAEAEA}START{\r} {\c&H00EAEAEA}AND{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}HE'S{\r}
+Dialogue: 0,0:00:02.26,0:00:02.62,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}ALREADY{\r} {\c&H003BD4FF}AHEAD{\r} {\c&H00EAEAEA}OF{\r}
+Dialogue: 0,0:00:02.62,0:00:02.98,Cap,,0,0,0,,{\c&H00EAEAEA}ALREADY{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}AHEAD{\r} {\c&H00EAEAEA}OF{\r}
+Dialogue: 0,0:00:02.98,0:00:03.16,Cap,,0,0,0,,{\c&H00EAEAEA}ALREADY{\r} {\c&H003BD4FF}AHEAD{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}OF{\r}
+Dialogue: 0,0:00:03.16,0:00:03.36,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}MAX{\r} {\c&H00EAEAEA}FOR{\r} {\c&H00EAEAEA}STAMPEN.{\r}
+Dialogue: 0,0:00:03.36,0:00:03.54,Cap,,0,0,0,,{\c&H00EAEAEA}MAX{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}FOR{\r} {\c&H00EAEAEA}STAMPEN.{\r}
+Dialogue: 0,0:00:03.54,0:00:04.56,Cap,,0,0,0,,{\c&H00EAEAEA}MAX{\r} {\c&H00EAEAEA}FOR{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}STAMPEN.{\r}
+Dialogue: 0,0:00:06.20,0:00:06.50,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}HAMILTON{\r} {\c&H00EAEAEA}LEADS{\r} {\c&H00EAEAEA}INTO{\r}
+Dialogue: 0,0:00:06.50,0:00:06.82,Cap,,0,0,0,,{\c&H00EAEAEA}HAMILTON{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}LEADS{\r} {\c&H00EAEAEA}INTO{\r}
+Dialogue: 0,0:00:06.82,0:00:07.04,Cap,,0,0,0,,{\c&H00EAEAEA}HAMILTON{\r} {\c&H00EAEAEA}LEADS{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}INTO{\r}
+Dialogue: 0,0:00:07.04,0:00:07.24,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}THE{\r} {\c&H003BD4FF}FIRST{\r} {\c&H00EAEAEA}CORNER.{\r}
+Dialogue: 0,0:00:07.24,0:00:07.44,Cap,,0,0,0,,{\c&H00EAEAEA}THE{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}FIRST{\r} {\c&H00EAEAEA}CORNER.{\r}
+Dialogue: 0,0:00:07.44,0:00:07.98,Cap,,0,0,0,,{\c&H00EAEAEA}THE{\r} {\c&H003BD4FF}FIRST{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}CORNER.{\r}
+Dialogue: 0,0:00:13.32,0:00:13.72,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}THIS{\r} {\c&H00EAEAEA}THREE{\r} {\c&H00EAEAEA}OF{\r}
+Dialogue: 0,0:00:13.72,0:00:14.02,Cap,,0,0,0,,{\c&H00EAEAEA}THIS{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}THREE{\r} {\c&H00EAEAEA}OF{\r}
+Dialogue: 0,0:00:14.02,0:00:14.16,Cap,,0,0,0,,{\c&H00EAEAEA}THIS{\r} {\c&H00EAEAEA}THREE{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}OF{\r}
+Dialogue: 0,0:00:14.16,0:00:14.40,Cap,,0,0,0,,{\fscx92\fscy92\t(0,60,0.55,\fscx103\fscy103)\t(60,120,1.3,\fscx100\fscy100)}{\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}CHRIS{\r} {\c&H00EAEAEA}GOING{\r} {\c&H00EAEAEA}INTO{\r}
+Dialogue: 0,0:00:14.40,0:00:14.74,Cap,,0,0,0,,{\c&H00EAEAEA}CHRIS{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}GOING{\r} {\c&H00EAEAEA}INTO{\r}
+Dialogue: 0,0:00:14.74,0:00:15.17,Cap,,0,0,0,,{\c&H00EAEAEA}CHRIS{\r} {\c&H00EAEAEA}GOING{\r} {\c&H003BD4FF\fscx94\fscy94\t(0,55,0.55,\fscx116\fscy116)\t(55,135,1.35,\fscx104\fscy104)}INTO{\r}

@@ -65,21 +65,22 @@ def _detectors():
     return frontal, profile
 
 
-def _frames(src, start, end, count, width=1280):
-    """Extract a few small frames with ffmpeg. Returns [(path, w, h)]."""
+def _frames(src, start, end, count, width=1280, max_span=12.0):
+    """Extract a few small frames with ffmpeg. Returns [(path, w, h)].
+
+    Pass max_span=None to sample evenly across the entire clip window (used by
+    focus_path so tracking never freezes after 12 seconds!).
+    """
     if not src or not os.path.isfile(src):
         return []
     duration = max(0.2, float(end) - float(start))
-    # Do not decode the whole 50s clause just to find a static corner cam. The
-    # first 12 seconds are enough for a webcam that is on screen for the clip;
-    # this also keeps AV1 sources inside the subprocess timeout.
-    span = min(duration, 12.0)
-    rate = max(0.5, min(4.0, count / span))
+    span = duration if max_span is None else min(duration, float(max_span))
+    rate = max(0.25, min(4.0, count / max(0.2, span)))
     tmp = tempfile.mkdtemp(prefix="cb_faces_")
     pattern = os.path.join(tmp, "f_%02d.jpg")
     # 480px was too small for a corner webcam: a face that is ~120px in a 1080p
     # source becomes ~30px here, right at the Haar detector's floor. 960-1280px
-    # keeps small webcams detectable; 640px is plenty for full-body focus/captions.
+    # keeps small webcams detectable; 480-640px is plenty for full-body focus/captions.
     cmd = [ffmpeg(), "-v", "error", "-nostdin", "-ss", f"{max(0.0, float(start)):.3f}",
            "-i", src, "-t", f"{span:.3f}",
            "-vf", f"fps={rate:.3f},scale={int(width)}:-2", "-frames:v", str(max(1, count)),
@@ -371,11 +372,23 @@ def facecam_box(src, start, end, samples=6, detail=False):
             pass
 
 
-def _face_centres(img, frontal, profile):
-    """Return [(centre_x_fraction, area_fraction)] for faces in one frame."""
+def _face_centres(img, frontal, profile, include_y=False):
+    """Return [(centre_x_fraction, area_fraction)] (or with centre_y_fraction)
+    for faces in one frame. Uses bundled YuNet DNN first with Haar fallback."""
     if cv2 is None or img is None:
         return []
     fh, fw = img.shape[:2]
+    yunet = _yunet_boxes(img)
+    out = []
+    if yunet:
+        for x, y, bw, bh, area in yunet:
+            if area < 0.0022:
+                continue
+            cx = max(0.0, min(1.0, x + bw / 2.0))
+            cy = max(0.0, min(1.0, y + bh * 0.46))  # eye-line bias for punch-ins
+            out.append((cx, cy, area) if include_y else (cx, area))
+        if out:
+            return out
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     boxes = []
     kw = dict(scaleFactor=1.12, minNeighbors=3,
@@ -387,82 +400,95 @@ def _face_centres(img, frontal, profile):
         flipped = cv2.flip(gray, 1)
         for x, y, w, h in profile.detectMultiScale(flipped, **kw):
             boxes.append((int(fw - x - w), int(y), int(w), int(h)))
-    out = []
     for x, y, w, h in boxes:
         area = w * h
         if area < fw * fh * 0.003:
             continue
-        out.append(((x + w / 2.0) / max(1.0, fw), area / max(1.0, fw * fh)))
+        cx = (x + w / 2.0) / max(1.0, fw)
+        cy = (y + h * 0.46) / max(1.0, fh)
+        af = area / max(1.0, fw * fh)
+        out.append((cx, cy, af) if include_y else (cx, af))
     return out
 
 
 def _subject_centre(img):
-    """Fallback when no face is detected: pick the 9:16 window with the most edge
-    detail, ignoring the top/bottom bands where captions and furniture live. This
-    keeps a side-on subject in frame instead of blindly centre-cropping them out."""
+    """Fallback when no face is detected: pick the 9:16 window with the strongest
+    combined edge + colour-saliency signal, ignoring top/bottom UI bands and
+    lightly preferring the centre rule-of-thirds zone. Keeps side-on racing cars
+    and action subjects cleanly framed as one clear focal point."""
     if cv2 is None or img is None:
         return 0.5
     h, w = img.shape[:2]
     if h < 8 or w < 8:
         return 0.5
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    edges = cv2.Canny(gray, 50, 150)
-    edges[:int(h * 0.05)] = 0
-    edges[int(h * 0.85):] = 0
+    edges = cv2.Canny(gray, 50, 150).astype("float32")
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    sat = hsv[:, :, 1].astype("float32")
+    sal = edges * 1.0 + sat * 0.35
+    sal[:int(h * 0.06)] = 0
+    sal[int(h * 0.84):] = 0
+    # Slight vertical emphasis on upper-middle action band.
     crop_w = max(2, int(h * 9 / 16))
+    if crop_w >= w:
+        return 0.5
     best, best_score = 0.5, -1.0
-    for frac in (0.0, 0.25, 0.5, 0.75, 1.0):
+    for frac in (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0):
         left = int(round((w - crop_w) * frac))
         left = max(0, min(w - crop_w, left))
-        score = float(edges[:, left:left + crop_w].sum())
-        score *= 1.0 - 0.08 * abs(frac - 0.5)
+        score = float(sal[:, left:left + crop_w].sum())
+        score *= 1.0 - 0.10 * abs(frac - 0.5)
         if score > best_score:
             best, best_score = frac, score
     return best if best_score > 0 else 0.5
 
 
-def focus_path(src, start, end, samples=8):
-    """A smooth 9:16 crop path that follows the largest face.
+def focus_xy_path(src, start, end, samples=None):
+    """Track one clear focal point across the full clip window.
 
-    Returns [(seconds_from_clip_start, centre_x_fraction), ...]. The renderer turns
-    this into a per-frame crop expression, so the subject stays in frame instead of
-    sitting in a blurred landscape plate. With no face, the path is the centre; the
-    result is still a full portrait crop, never a letterboxed landscape frame.
+    Returns [(t_rel, x_frac, y_frac), ...] using YuNet DNN + Haar fallback and
+    saliency fallback for non-face shots (e.g., racing cars, action sequences).
     """
     if cv2 is None or not src or not os.path.isfile(src):
         return []
-    key = _cache_key("focus", src, start, end, samples)
+    duration = max(0.2, float(end) - float(start))
+    if samples is None:
+        samples = max(8, min(16, int(round(duration / 1.8))))
+    key = _cache_key("focus_xy", src, start, end, samples)
     if key is not None:
         with _VISION_LOCK:
             hit = _VISION_CACHE.get(key)
         if hit is not None:
             return list(hit)
     frontal, profile = _detectors()
-    if frontal is None and profile is None:
-        return []
-    duration = max(0.2, float(end) - float(start))
-    frames = _frames(src, start, end, max(3, int(samples or 8)), width=640)
+    # YuNet works even if Haar XMLs are missing; only bail if neither is present.
+    frames = _frames(src, start, end, max(3, int(samples)), width=480, max_span=None)
     if not frames:
         return []
-    raw = []
+    raw_x, raw_y = [], []
     try:
-        for i, (path, _fw, _fh) in enumerate(frames):
+        for path, _fw, _fh in frames:
             img = cv2.imread(path)
-            faces = _face_centres(img, frontal, profile)
+            faces = _face_centres(img, frontal, profile, include_y=True)
             if faces:
-                # Largest face wins; if two are close, the more central one wins.
-                faces.sort(key=lambda f: (-f[1], abs(f[0] - 0.5)))
-                raw.append(faces[0][0])
+                # Largest face wins; break near-ties toward the centre.
+                faces.sort(key=lambda f: (-f[2], abs(f[0] - 0.5)))
+                raw_x.append(faces[0][0])
+                raw_y.append(max(0.26, min(0.54, faces[0][1])))
             else:
-                raw.append(_subject_centre(img))
-        # Median-of-three removes a one-frame false detection without lagging a pan.
-        smooth = []
-        for i, x in enumerate(raw):
-            window = raw[max(0, i - 1):i + 2]
-            smooth.append(sorted(window)[len(window) // 2])
-        n = len(smooth)
-        res = [(round(duration * i / max(1, n - 1), 3), round(x, 4))
-               for i, x in enumerate(smooth)]
+                raw_x.append(_subject_centre(img))
+                raw_y.append(0.42)
+        # Median-of-three removes one-frame false detections without lagging pans.
+        smooth_x, smooth_y = [], []
+        for i in range(len(raw_x)):
+            wx = raw_x[max(0, i - 1):i + 2]
+            wy = raw_y[max(0, i - 1):i + 2]
+            smooth_x.append(sorted(wx)[len(wx) // 2])
+            smooth_y.append(sorted(wy)[len(wy) // 2])
+        n = len(smooth_x)
+        res = [(round(duration * i / max(1, n - 1), 3),
+                round(smooth_x[i], 4), round(smooth_y[i], 4))
+               for i in range(n)]
         if key is not None:
             with _VISION_LOCK:
                 if len(_VISION_CACHE) > 256:
@@ -481,6 +507,15 @@ def focus_path(src, start, end, samples=8):
             shutil.rmtree(os.path.dirname(frames[0][0]), ignore_errors=True)
         except Exception:
             pass
+
+
+def focus_path(src, start, end, samples=None):
+    """A smooth 9:16 crop path that follows the largest face or hero subject.
+
+    Returns [(seconds_from_clip_start, centre_x_fraction), ...].
+    """
+    pts = focus_xy_path(src, start, end, samples=samples)
+    return [(t, x) for t, x, _y in pts]
 
 
 def _probe_duration(src):
